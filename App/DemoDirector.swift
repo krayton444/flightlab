@@ -101,18 +101,19 @@ final class DemoDirector {
                 Step(name: "done", isReady: wait(8)) { _ in }
             ]
         case "alt":
-            // A hands-off glide from the cliff, stopping the clock on a few
-            // heights so the screenshots show the camera pulling back, the
-            // shadow and the house and trees for scale.
+            // A hands-off glide from the cliff, freezing it on a few heights
+            // long enough for the screenshots to show the camera pulling
+            // back, the shadow and the house and trees for scale.
             let flown = { (t: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.simTime ?? 0) >= t } }
             let height = { (d: DemoDirector) -> Void in
                 guard let scene = d.model?.scene else { return }
-                d.write(String(format: "height %.1f m, zoom %.2f", scene.state.y, scene.liveZoom))
+                scene.demoHold = 14
+                NSLog("FLDemo height %.1f m, zoom %.2f", scene.state.y, scene.liveZoom)
             }
             return [
                 Step(name: "launch hands-off", isReady: wait(1.5)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "at 1 s, near the cliff top", isReady: flown(1), action: height),
-                Step(name: "at 6 s, high over the house", isReady: flown(6), action: height),
+                Step(name: "at 6 s, high up", isReady: flown(6), action: height),
                 Step(name: "at 16 s, halfway down", isReady: flown(16), action: height),
                 Step(name: "at 28 s, tree height", isReady: flown(28), action: height),
                 Step(name: "at 34 s, low", isReady: flown(34), action: height),
