@@ -109,9 +109,10 @@ final class GhostNode: SKNode {
     /// and line sized for the camera's `scale` so they stay the same on
     /// screen. `visible` is the part of the world on screen, inside the safe
     /// area; when the ghost is outside it, a pointer at the edge shows which
-    /// way it is. In the planning view there is no glider, only the path and
-    /// the pin with its distance.
-    func show(time: Double?, scale: CGFloat, visible: CGRect = .null) {
+    /// way it is, kept off the `avoid` rects (the meters and the feet box,
+    /// in world points). In the planning view there is no glider, only the
+    /// path and the pin with its distance.
+    func show(time: Double?, scale: CGFloat, visible: CGRect = .null, avoid: [CGRect] = []) {
         if abs(drawnLineScale - scale) > 0.01 * scale {
             drawnLineScale = scale
             pathLine.lineWidth = 3 * scale
@@ -140,16 +141,55 @@ final class GhostNode: SKNode {
             tag.position = CGPoint(x: at.x, y: at.y + 22 * scale)
             return
         }
-        let edge = CGPoint(x: min(max(at.x, visible.minX), visible.maxX),
+        var edge = CGPoint(x: min(max(at.x, visible.minX), visible.maxX),
                            y: min(max(at.y, visible.minY), visible.maxY))
+        // On a side edge the pointer slides up or down to get clear of a
+        // meter or the feet box; on the top or bottom edge, left or right.
+        let onSide = edge.x <= visible.minX + 1 || edge.x >= visible.maxX - 1
+        for _ in 0 ..< 4 {
+            let box = footprint(edge: edge, visible: visible, scale: scale)
+            guard let hit = avoid.first(where: { $0.intersects(box) }) else { break }
+            let gap = 4 * scale
+            if onSide {
+                let up = hit.maxY - box.minY + gap
+                let down = box.maxY - hit.minY + gap
+                let canUp = edge.y + up <= visible.maxY
+                let canDown = edge.y - down >= visible.minY
+                guard canUp || canDown else { break }
+                let goUp = canUp && (!canDown || abs(edge.y + up - at.y) < abs(edge.y - down - at.y))
+                edge.y += goUp ? up : -down
+            } else {
+                let right = hit.maxX - box.minX + gap
+                let left = box.maxX - hit.minX + gap
+                let canRight = edge.x + right <= visible.maxX
+                let canLeft = edge.x - left >= visible.minX
+                guard canRight || canLeft else { break }
+                let goRight = canRight && (!canLeft || abs(edge.x + right - at.x) < abs(edge.x - left - at.x))
+                edge.x += goRight ? right : -left
+            }
+        }
         pointer.isHidden = false
         pointer.position = edge
         pointer.setScale(scale)
         pointer.zRotation = atan2(at.y - edge.y, at.x - edge.x)
-        // The name goes on the inside of the pointer, clear of the edge.
+        tag.position = tagSpot(edge: edge, visible: visible, scale: scale)
+    }
+
+    /// The name goes on the inside of the pointer, clear of the edge.
+    private func tagSpot(edge: CGPoint, visible: CGRect, scale: CGFloat) -> CGPoint {
         let below = edge.y >= visible.maxY - 1
-        tag.position = CGPoint(x: min(max(edge.x, visible.minX + 30 * scale), visible.maxX - 30 * scale),
-                               y: edge.y + (below ? -40 : 16) * scale)
+        return CGPoint(x: min(max(edge.x, visible.minX + 30 * scale), visible.maxX - 30 * scale),
+                       y: edge.y + (below ? -40 : 16) * scale)
+    }
+
+    /// The pointer's disc and its name tag together, in world points.
+    private func footprint(edge: CGPoint, visible: CGRect, scale: CGFloat) -> CGRect {
+        let disc = CGRect(x: edge.x - 15 * scale, y: edge.y - 15 * scale, width: 30 * scale, height: 30 * scale)
+        let spot = tagSpot(edge: edge, visible: visible, scale: scale)
+        let size = tag.size
+        let label = CGRect(x: spot.x - size.width / 2 * scale, y: spot.y,
+                           width: size.width * scale, height: size.height * scale)
+        return disc.union(label)
     }
 
     /// A flat side-on glider shape, about the size of the real one, origin

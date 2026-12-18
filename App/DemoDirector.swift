@@ -225,6 +225,11 @@ final class DemoDirector {
                     NSLog("FLDemo %@ best %.0f m", p.colour.name as NSString, p.best?.distance ?? -1)
                 }
                 NSLog("FLDemo leaders %@", m.match.leaders.map { m.colourName(of: $0) }.joined(separator: ", ") as NSString)
+                NSLog("FLDemo round winners %@", m.roundWinners.map { m.colourName(of: $0) }.joined(separator: ", ") as NSString)
+                // A group game leaves the one-player best alone; the demo
+                // started with none.
+                NSLog("FLDemo one-player best after group game: %@",
+                      (m.bestDistance.map { String(format: "%.0f m", $0) } ?? "none") as NSString)
             }
             let nextTurn = { (cg: Double, metres: Double) in { (d: DemoDirector) -> Void in
                 d.model?.plan()

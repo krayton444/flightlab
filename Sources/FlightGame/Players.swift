@@ -100,6 +100,8 @@ public struct Match: Sendable, Equatable {
     public private(set) var current = 0
     /// Counted from 1.
     public private(set) var round = 1
+    /// How far each player flew in this round, nil until their turn.
+    public private(set) var roundDistances: [Double?]
 
     /// `colours` are used in order for the first players; the rest get the
     /// first colours nobody has yet.
@@ -113,6 +115,7 @@ public struct Match: Sendable, Equatable {
             chosen.append(colour)
         }
         players = chosen.map(Player.init(colour:))
+        roundDistances = Array(repeating: nil, count: players.count)
     }
 
     public var isMultiplayer: Bool { players.count > 1 }
@@ -127,6 +130,7 @@ public struct Match: Sendable, Equatable {
     @discardableResult
     public mutating func record(_ run: GhostRun) -> Bool {
         players[current].flights += 1
+        roundDistances[current] = run.distance
         if let best = players[current].best, best.distance >= run.distance { return false }
         players[current].best = run
         return true
@@ -139,13 +143,18 @@ public struct Match: Sendable, Equatable {
         if current == players.count {
             current = 0
             round += 1
+            roundDistances = Array(repeating: nil, count: players.count)
         }
     }
 
     /// Everyone whose best is the farthest: one player, or more on a tie.
     /// Empty until somebody has flown.
-    public var leaders: [Int] {
-        let distances = players.map { $0.best?.distance }
+    public var leaders: [Int] { Self.farthest(players.map { $0.best?.distance }) }
+
+    /// Whoever flew farthest in this round: one player, or more on a tie.
+    public var roundLeaders: [Int] { Self.farthest(roundDistances) }
+
+    private static func farthest(_ distances: [Double?]) -> [Int] {
         guard let top = distances.compactMap({ $0 }).max() else { return [] }
         return distances.indices.filter { distances[$0] == top }
     }

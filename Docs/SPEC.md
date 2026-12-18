@@ -138,9 +138,14 @@ turn it is.
   in that player's colour. Their own best isn't shown; the point is to see
   someone else's flight and beat it.
 - The score is distance flown. The end card shows each player's best, a
-  crown on whoever is farthest, and after the last player in a round, a
-  trophy line: "Green wins round 2!". A new player count starts a new game;
-  Start over keeps the colours and clears the scores.
+  crown on whoever's best is farthest in the game, and after the last player
+  in a round, a trophy line for whoever flew farthest in that round:
+  "Green wins round 2!". A new player count starts a new game, with player 1
+  keeping their own setup; Start over keeps the colours and clears the
+  scores.
+- A group game never changes the one-player best or its ghost. A best saved
+  before ghosts came in has no ghost, so until it's beaten the gold ghost is
+  labelled "Your ghost", not "Your best".
 - Each player keeps their own guess and ballast between turns.
 - Ghosts are hidden in the replay, which is for his own flight.
 

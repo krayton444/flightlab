@@ -132,9 +132,14 @@ final class GameModel {
         let count = min(max(count, 1), Match.maxPlayers)
         guard count != match.players.count, phase == .ready else { return }
         let colours = match.players.map(\.colour)
-        let mine = Seat(guess: guess, ballast: ballast, lastFlownPath: lastFlownPath)
+        // Player 1 keeps their own setup; it's on screen only on their turn.
+        saveSeat()
+        let first = match.current == 0 || !seats.indices.contains(0)
+            ? Seat(guess: guess, ballast: ballast, lastFlownPath: lastFlownPath)
+            : seats[0]
         match = Match(playerCount: count, colours: colours)
-        seats = (0 ..< count).map { i in i == 0 ? mine : Seat(guess: nil, ballast: Self.startingBallast) }
+        seats = (0 ..< count).map { i in i == 0 ? first : Seat(guess: nil, ballast: Self.startingBallast) }
+        loadSeat()
         roundWinners = []
         finishedRound = 0
         if count == 1 { restoreSoloGhost() }
@@ -171,9 +176,12 @@ final class GameModel {
         let solo = !match.isMultiplayer
         scene.setGhosts(match.ghosts.map { ghost in
             let colour = match.players[ghost.player].colour
+            // Alone, it's "Your best" only when it is the best figure shown:
+            // a best saved before ghosts came in has no ghost to match it.
+            let isBest = bestDistance.map { abs($0 - ghost.run.distance) < 0.01 } ?? true
             return FlightScene.Ghost(run: ghost.run,
                                      colour: solo ? Self.soloGhostColour : colour.skColour,
-                                     label: solo ? "Your best" : colour.name)
+                                     label: solo ? (isBest ? "Your best" : "Your ghost") : colour.name)
         })
     }
 
@@ -214,10 +222,13 @@ final class GameModel {
         lastFlownPath = scene.flownPath()
         let distance = max(0, scene.state.x)
         lastDistance = distance
-        lastWasBest = distance > (bestDistance ?? 0)
-        if lastWasBest {
-            bestDistance = distance
-            if demo == nil { UserDefaults.standard.set(distance, forKey: Self.bestKey) }
+        // The one-player best is his alone: a group game doesn't touch it.
+        if !match.isMultiplayer {
+            lastWasBest = distance > (bestDistance ?? 0)
+            if lastWasBest {
+                bestDistance = distance
+                if demo == nil { UserDefaults.standard.set(distance, forKey: Self.bestKey) }
+            }
         }
         lastResult = guess.map { LandingResult(guess: $0, flownDistance: distance) }
         let run = scene.ghostRun()
@@ -225,7 +236,7 @@ final class GameModel {
         if match.isMultiplayer {
             lastWasBest = newGhost
             if match.isLastInRound {
-                roundWinners = match.leaders
+                roundWinners = match.roundLeaders
                 finishedRound = match.round
             }
         } else if newGhost, demo == nil, let data = try? JSONEncoder().encode(run) {

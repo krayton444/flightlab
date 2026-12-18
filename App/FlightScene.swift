@@ -598,7 +598,17 @@ final class FlightScene: SKScene {
             y: c.y + (-size.height / 2 + safeInsets.bottom + margin) * scale,
             width: max(size.width - safeInsets.left - safeInsets.right - 2 * margin, 1) * scale,
             height: max(size.height - safeInsets.top - safeInsets.bottom - 2 * margin, 1) * scale)
-        for node in ghostNodes { node.show(time: ghostClock, scale: scale, visible: visible) }
+        // The meters and the feet box, in world points, for the pointers to
+        // keep off.
+        let blocks: [CGRect?] = view == nil ? []
+            : [hud.leftBlock, hud.rightBlock, hud.showsReadout ? hud.readoutBlock : nil]
+        let avoid = blocks.compactMap { rect -> CGRect? in
+            guard let rect, !rect.isEmpty else { return nil }
+            let a = convertPoint(fromView: CGPoint(x: rect.minX, y: rect.minY))
+            let b = convertPoint(fromView: CGPoint(x: rect.maxX, y: rect.maxY))
+            return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+        }
+        for node in ghostNodes { node.show(time: ghostClock, scale: scale, visible: visible, avoid: avoid) }
     }
 
     /// Planning view: the ghosts' distance tags go up a level where they
