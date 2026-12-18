@@ -44,7 +44,8 @@ final class DemoDirector {
         guard stepIndex < steps.count else { return }
         let step = steps[stepIndex]
         if step.isReady(self) {
-            write(step.name)
+            // A named step writes a line, and each line costs a screenshot.
+            if !step.name.isEmpty { write(step.name) }
             step.action(self)
             stepIndex += 1
             sinceLastStep = 0
@@ -104,25 +105,27 @@ final class DemoDirector {
                 Step(name: "done", isReady: wait(8)) { _ in }
             ]
         case "alt":
-            // A hands-off glide from the cliff, stopping the clock on a few
-            // heights so the screenshots show the camera pulling back, the
-            // shadow and the house and trees for scale.
+            // A hands-off glide from the cliff, freezing it on a few heights
+            // long enough for the screenshots to show the camera pulling
+            // back, the shadow and the house and trees for scale.
             let flown = { (t: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.simTime ?? 0) >= t } }
             let height = { (d: DemoDirector) -> Void in
                 guard let scene = d.model?.scene else { return }
-                d.write(String(format: "height %.1f m, zoom %.2f", scene.state.y, scene.liveZoom))
+                scene.demoHold = 14
+                NSLog("FLDemo height %.1f m, zoom %.2f", scene.state.y, scene.liveZoom)
             }
             return [
                 Step(name: "launch hands-off", isReady: wait(1.5)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "at 1 s, near the cliff top", isReady: flown(1), action: height),
-                Step(name: "at 6 s, high over the house", isReady: flown(6), action: height),
+                Step(name: "at 6 s, high up", isReady: flown(6), action: height),
                 Step(name: "at 16 s, halfway down", isReady: flown(16), action: height),
                 Step(name: "at 28 s, tree height", isReady: flown(28), action: height),
                 Step(name: "at 34 s, low", isReady: flown(34), action: height),
                 Step(name: "done", isReady: afterEnd(3)) { _ in }
             ]
         case "m3":
-            // Predict, fly, see how close it was. A good guess for a
+            // Predict, fly, see how close it was. Long waits because the
+            // simulator's screenshots run seconds behind while it records. A good guess for a
             // hands-off glide first, then a bad one (he thinks it'll climb)
             // for a flight pushed into the ground.
             let guess = { (points: [(Double, Double)]) in
@@ -140,24 +143,24 @@ final class DemoDirector {
             return [
                 Step(name: "plan: guess a long glide", isReady: wait(1.5),
                      action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
-                Step(name: "throw hands-off", isReady: wait(4)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "throw hands-off", isReady: wait(14)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, close guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 16 s beside the guess", isReady: afterEnd(9)) { d in
+                Step(name: "replay at 16 s beside the guess", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
                     d.model?.isReplayPlaying = false
                     d.model?.replayTime = 16
                 },
-                Step(name: "plan again: last flight and old guess", isReady: wait(8)) { $0.model?.plan() },
-                Step(name: "plan: guess it climbs", isReady: wait(5),
+                Step(name: "plan again: last flight and old guess", isReady: wait(14)) { $0.model?.plan() },
+                Step(name: "plan: guess it climbs", isReady: wait(8),
                      action: guess([(40, 36), (120, 38), (250, 25), (330, 10)])),
-                Step(name: "throw pushed in", isReady: wait(4)) { $0.model?.launch(autopilot: pushIn) },
+                Step(name: "throw pushed in", isReady: wait(14)) { $0.model?.launch(autopilot: pushIn) },
                 Step(name: "end card, far-off guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 3 s, guess far above", isReady: afterEnd(9)) { d in
+                Step(name: "replay at 3 s, guess far above", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
                     d.model?.isReplayPlaying = false
                     d.model?.replayTime = 3
                 },
-                Step(name: "done", isReady: wait(8)) { _ in }
+                Step(name: "done", isReady: wait(14)) { _ in }
             ]
         case "m4":
             // Three balances, each predicted and flown hands-off: the
@@ -175,38 +178,35 @@ final class DemoDirector {
             }
             let result = { (d: DemoDirector) -> Void in
                 guard let m = d.model else { return }
-                let r = m.lastResult
-                d.write(String(format: "balance %.3f m, flew %.0f m, %d stars",
-                               m.ballast, m.lastFlownPath.last?.x ?? 0, r?.stars ?? -1))
+                NSLog("FLDemo balance %.3f m, flew %.0f m, %d stars",
+                      m.ballast, m.lastFlownPath.last?.x ?? 0, m.lastResult?.stars ?? -1)
             }
             let balance = { (cg: Double) in { (d: DemoDirector) -> Void in d.model?.ballast = cg } }
             return [
-                Step(name: "plan: nose-heavy start, guess", isReady: wait(1.5),
-                     action: guess([(80, 22), (200, 10), (300, 0)])),
-                Step(name: "hangar: steady, weight forward", isReady: wait(2.5)) { _ in },
-                Step(name: "throw nose-heavy", isReady: wait(2)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "", isReady: wait(1.5), action: guess([(80, 22), (200, 10), (300, 0)])),
+                Step(name: "hangar: nose-heavy, steady", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, nose-heavy", isReady: afterEnd(2.5), action: result),
-                Step(name: "plan again", isReady: afterEnd(7)) { $0.model?.plan() },
-                Step(name: "slide the weight back", isReady: wait(2), action: balance(Catalog.ballastSweetSpot)),
-                Step(name: "guess further", isReady: wait(2),
-                     action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
-                Step(name: "hangar: best balance", isReady: wait(2.5)) { _ in },
-                Step(name: "throw best balance", isReady: wait(2)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "", isReady: afterEnd(20)) { $0.model?.plan() },
+                Step(name: "", isReady: wait(1.5), action: balance(Catalog.ballastSweetSpot)),
+                Step(name: "", isReady: wait(1), action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
+                Step(name: "hangar: best balance", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, best balance", isReady: afterEnd(2.5), action: result),
-                Step(name: "plan again", isReady: afterEnd(7)) { $0.model?.plan() },
-                Step(name: "slide the weight too far back", isReady: wait(2), action: balance(-0.072)),
-                Step(name: "hangar: tumbles", isReady: wait(2.5)) { _ in },
-                Step(name: "throw tail-heavy", isReady: wait(2)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "", isReady: afterEnd(20)) { $0.model?.plan() },
+                Step(name: "", isReady: wait(1.5), action: balance(-0.072)),
+                Step(name: "hangar: too far back, tumbles", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, tail-heavy", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay, nose pitching up", isReady: afterEnd(7)) { d in
+                Step(name: "", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
                     d.model?.isReplayPlaying = false
                     d.model?.replayTime = 2.0
                 },
-                Step(name: "replay at 2 s, nose up and slowing", isReady: wait(6)) { _ in },
-                Step(name: "scrub to 7.3 s, second pitch-up", isReady: wait(2)) { $0.model?.replayTime = 7.3 },
-                Step(name: "replay at 7.3 s", isReady: wait(6)) { _ in },
-                Step(name: "done", isReady: wait(3)) { _ in }
+                Step(name: "replay at 2 s, nose up and slowing", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: wait(14)) { $0.model?.replayTime = 7.3 },
+                Step(name: "replay at 7.3 s, nose up again", isReady: wait(1.5)) { _ in },
+                Step(name: "done", isReady: wait(14)) { _ in }
             ]
         case "crash":
             // Nose it into the ground hard enough to break it up, look at the
