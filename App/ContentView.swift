@@ -141,11 +141,14 @@ struct BalanceView: View {
     static let minX = -0.82, maxX = 0.36
 
     var body: some View {
-        Canvas { context, size in
+        // Canvas draws off the main actor, so it gets plain copies.
+        let minX = Self.minX, maxX = Self.maxX
+        let centreOfGravity = centreOfGravity
+        return Canvas { context, size in
             let w = Double(size.width), h = Double(size.height)
-            func x(_ body: Double) -> Double { (body - Self.minX) / (Self.maxX - Self.minX) * w }
+            func x(_ body: Double) -> Double { (body - minX) / (maxX - minX) * w }
             let axisY = h * 0.42
-            let unit = w / (Self.maxX - Self.minX)   // points per metre
+            let unit = w / (maxX - minX)   // points per metre
             let airframe = Catalog.referenceGlider(centreOfGravityX: centreOfGravity)
             let ink = Color.white
 
