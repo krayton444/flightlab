@@ -241,9 +241,9 @@ final class FlightScene: SKScene {
     /// the ground stays on screen below the glider, up to `maxLiveZoom`.
     func targetLiveZoom(altitude: Double) -> CGFloat {
         let usable = max(size.height - safeInsets.top - safeInsets.bottom, 1)
-        // Glider at `liveHighOffset` above centre, ground 2 m clear of the
+        // Glider at `liveRaise` above centre, ground 2 m clear of the
         // bottom edge of the safe area.
-        let needed = Units.points(max(altitude, 0) + 2) / (usable * (0.5 + Self.liveHighOffset))
+        let needed = Units.points(max(altitude, 0) + 2) / (usable * (0.5 + liveRaise))
         return min(Self.maxLiveZoom, max(1, needed))
     }
 
@@ -408,17 +408,32 @@ final class FlightScene: SKScene {
         return CGFloat(t * t * (3 - 2 * t))
     }
 
+    /// How far above centre the live glider rides, as a fraction of the
+    /// screen height: `liveHighOffset`, unless that would put it behind the
+    /// height and speed meters, as on an upright phone, where the glider
+    /// sits under them instead.
+    private var liveRaise: CGFloat {
+        let block = hud.leftBlock
+        guard size.height > 0, !block.isEmpty else { return Self.liveHighOffset }
+        let gliderX = size.width * (0.5 - Self.liveLead)
+        let halfGlider: CGFloat = 40   // the glider and its trail's last stretch
+        guard gliderX - halfGlider < block.maxX else { return Self.liveHighOffset }
+        let clear = (size.height / 2 - block.maxY - 24) / size.height
+        return max(0, min(Self.liveHighOffset, clear))
+    }
+    static let liveLead: CGFloat = 0.15
+
     private func followCamera(target: CGPoint) {
         let scale = cameraNode.xScale
         // Plane a little left of centre so there's room to see where it's going;
         // keep the ground in the bottom of the frame when it's low. In the
         // replay the arrows reach all round the plane, so centre it.
-        let lead: CGFloat = isReplaying ? 0 : 0.15
+        let lead: CGFloat = isReplaying ? 0 : Self.liveLead
         let x = target.x + size.width * lead * scale
         let lowest = size.height * 0.32 * scale
         // Live, the glider rides above the centre when it's high, so the
         // ground below it stays in view.
-        let raise = isReplaying ? 0 : size.height * Self.liveHighOffset * scale
+        let raise = isReplaying ? 0 : size.height * liveRaise * scale
         cameraNode.position = CGPoint(x: x, y: max(target.y - raise, lowest))
 
         let halfWidth = Units.metres(size.width * 0.5 * scale)
