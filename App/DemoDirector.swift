@@ -124,38 +124,38 @@ final class DemoDirector {
                 Step(name: "done", isReady: afterEnd(3)) { _ in }
             ]
         case "m3":
-            // Predict, fly, see how close it was. Long waits because the
-            // simulator's screenshots run seconds behind while it records. A good guess for a
-            // hands-off glide first, then a bad one (he thinks it'll climb)
-            // for a flight pushed into the ground.
-            let guess = { (points: [(Double, Double)]) in
-                { (d: DemoDirector) -> Void in
-                    var line = PredictedPath(start: PathPoint(x: 0, y: FlightScene.launchAltitude))
-                    for (x, y) in points { line.extend(to: PathPoint(x: x, y: y)) }
-                    line.finish()
-                    d.model?.scene.setPrediction(line)
-                }
-            }
+            // Guess, fly, see how close it was. Long waits because the
+            // simulator's screenshots run seconds behind while it records.
+            // First a finger held on the course to show the zoom, lifted at
+            // about 1,200 ft, close to where a hands-off glide lands; then a
+            // far-off guess for a flight pushed into the ground.
+            let guess = { (metres: Double) in { (d: DemoDirector) -> Void in d.model?.scene.setGuess(metres: metres) } }
             let result = { (d: DemoDirector) -> Void in
-                guard let r = d.model?.lastResult else { return d.write("no prediction") }
-                d.write(String(format: "gap %.3f, %d stars", r.gap, r.stars))
+                guard let m = d.model, let r = m.lastResult else { return d.write("no guess") }
+                d.write(String(format: "flew %.0f m, guessed %.0f m, off by %.0f m, %d stars",
+                               r.flown, r.guess, r.miss, r.stars))
             }
             return [
-                Step(name: "plan: guess a long glide", isReady: wait(1.5),
-                     action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
-                Step(name: "throw hands-off", isReady: wait(14)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "", isReady: wait(1.5)) { $0.model?.scene.demoHoldFinger(atMetres: 365) },
+                Step(name: "plan: finger down, zoomed in", isReady: wait(1)) { _ in },
+                Step(name: "", isReady: wait(12)) { $0.model?.scene.demoLiftFinger() },
+                Step(name: "plan: guess set, zoomed back out", isReady: wait(1.5)) { _ in },
+                Step(name: "throw hands-off", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "flying toward the flag", isReady: { d in (d.model?.scene.simTime ?? 0) >= 24 }) { d in
+                    d.model?.scene.demoHold = 12
+                },
                 Step(name: "end card, close guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 16 s beside the guess", isReady: afterEnd(20)) { d in
-                    d.model?.openReplay()
-                    d.model?.isReplayPlaying = false
-                    d.model?.replayTime = 16
+                Step(name: "replay near the end", isReady: afterEnd(20)) { d in
+                    guard let model = d.model else { return }
+                    model.openReplay()
+                    model.isReplayPlaying = false
+                    model.replayTime = max(0, model.scene.recordingDuration - 1.2)
                 },
                 Step(name: "plan again: last flight and old guess", isReady: wait(14)) { $0.model?.plan() },
-                Step(name: "plan: guess it climbs", isReady: wait(8),
-                     action: guess([(40, 36), (120, 38), (250, 25), (330, 10)])),
+                Step(name: "plan: guess it goes a long way", isReady: wait(8), action: guess(400)),
                 Step(name: "throw pushed in", isReady: wait(14)) { $0.model?.launch(autopilot: pushIn) },
                 Step(name: "end card, far-off guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 3 s, guess far above", isReady: afterEnd(20)) { d in
+                Step(name: "replay at 3 s", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
                     d.model?.isReplayPlaying = false
                     d.model?.replayTime = 3
@@ -163,33 +163,26 @@ final class DemoDirector {
                 Step(name: "done", isReady: wait(14)) { _ in }
             ]
         case "m4":
-            // Three balances, each predicted and flown hands-off: the
+            // Three balances, each guessed and flown hands-off: the
             // nose-heavy start (steady, short), the best spot (long), and
             // too far back (it pitches up, stalls and tumbles). The replay of
             // the last one stops where the balance point has moved behind
             // the neutral point's safe margin.
-            let guess = { (points: [(Double, Double)]) in
-                { (d: DemoDirector) -> Void in
-                    var line = PredictedPath(start: PathPoint(x: 0, y: FlightScene.launchAltitude))
-                    for (x, y) in points { line.extend(to: PathPoint(x: x, y: y)) }
-                    line.finish()
-                    d.model?.scene.setPrediction(line)
-                }
-            }
+            let guess = { (metres: Double) in { (d: DemoDirector) -> Void in d.model?.scene.setGuess(metres: metres) } }
             let result = { (d: DemoDirector) -> Void in
                 guard let m = d.model else { return }
                 NSLog("FLDemo balance %.3f m, flew %.0f m, %d stars",
-                      m.ballast, m.lastFlownPath.last?.x ?? 0, m.lastResult?.stars ?? -1)
+                      m.ballast, m.lastDistance, m.lastResult?.stars ?? -1)
             }
             let balance = { (cg: Double) in { (d: DemoDirector) -> Void in d.model?.ballast = cg } }
             return [
-                Step(name: "", isReady: wait(1.5), action: guess([(80, 22), (200, 10), (300, 0)])),
+                Step(name: "", isReady: wait(1.5), action: guess(300)),
                 Step(name: "hangar: nose-heavy, steady", isReady: wait(1.5)) { _ in },
                 Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, nose-heavy", isReady: afterEnd(2.5), action: result),
                 Step(name: "", isReady: afterEnd(20)) { $0.model?.plan() },
                 Step(name: "", isReady: wait(1.5), action: balance(Catalog.ballastSweetSpot)),
-                Step(name: "", isReady: wait(1), action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
+                Step(name: "", isReady: wait(1), action: guess(370)),
                 Step(name: "hangar: best balance", isReady: wait(1.5)) { _ in },
                 Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, best balance", isReady: afterEnd(2.5), action: result),

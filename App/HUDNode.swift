@@ -1,12 +1,14 @@
 import SpriteKit
 import UIKit
 
-/// Child-facing readouts: meters, not numbers.
+/// Child-facing readouts: meters first, with how far and how high in feet
+/// beside them.
 @MainActor
 final class HUDNode: SKNode {
-    private let altitudeBar = MeterBar(title: "height", fill: SKColor(red: 0.25, green: 0.75, blue: 0.45, alpha: 1))
+    private let altitudeBar = MeterBar(title: "altitude", fill: SKColor(red: 0.25, green: 0.75, blue: 0.45, alpha: 1))
     private let speedBar = MeterBar(title: "speed", fill: SKColor(red: 0.98, green: 0.72, blue: 0.20, alpha: 1))
     private let stickGauge = StickGauge()
+    private let readout = DistanceReadout()
     private var maxAltitude = 40.0
     private var maxSpeed = 20.0
     private var stallSpeed = 0.0
@@ -16,6 +18,7 @@ final class HUDNode: SKNode {
         addChild(altitudeBar)
         addChild(speedBar)
         addChild(stickGauge)
+        addChild(readout)
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -43,6 +46,10 @@ final class HUDNode: SKNode {
     /// The height and speed meters with their titles, in view coordinates
     /// (origin top left), as last laid out.
     private(set) var leftBlock: CGRect = .zero
+    /// The stick gauge and its labels, in view coordinates.
+    private(set) var rightBlock: CGRect = .zero
+    /// The distance and altitude in feet, in view coordinates.
+    private(set) var readoutBlock: CGRect = .zero
 
     func layout(in size: CGSize, safe: UIEdgeInsets, avoiding obstacles: [CGRect]) {
         let margin: CGFloat = 16
@@ -55,10 +62,10 @@ final class HUDNode: SKNode {
         // widest label so the text, not just the bar, clears the edge.
         let leftEdge = safe.left + margin
         let rightEdge = size.width - safe.right - margin
-        let altitudeX = leftEdge + 28
-        let speedX = altitudeX + 62
+        let altitudeX = leftEdge + 36
+        let speedX = altitudeX + 72
         let stickX = rightEdge - 40
-        let leftSpan = (altitudeX - 30) ... (speedX + 30)
+        let leftSpan = (altitudeX - 38) ... (speedX + 30)
         let rightSpan = (stickX - 42) ... (stickX + 42)
 
         // Vertical band the meters may use.
@@ -92,13 +99,36 @@ final class HUDNode: SKNode {
         leftBlock = CGRect(x: leftSpan.lowerBound, y: top,
                            width: leftSpan.upperBound - leftSpan.lowerBound,
                            height: labelAbove + barHeight + labelBelow)
+        rightBlock = CGRect(x: rightSpan.lowerBound, y: top,
+                            width: rightSpan.upperBound - rightSpan.lowerBound,
+                            height: labelAbove + barHeight + labelBelow)
         let y = size.height / 2 - centreY
         altitudeBar.position = CGPoint(x: altitudeX - size.width / 2, y: y)
         speedBar.position = CGPoint(x: speedX - size.width / 2, y: y)
         stickGauge.position = CGPoint(x: stickX - size.width / 2, y: y)
+
+        // Feet: across the top between the meters and the stick where it
+        // fits, otherwise stacked under the stick gauge.
+        let gap = (leftSpan.upperBound + 12) ... (rightSpan.lowerBound - 12)
+        let wide = DistanceReadout.wideSize
+        let readoutFrame: CGRect
+        if gap.upperBound - gap.lowerBound >= wide.width {
+            readout.layout(stacked: false)
+            readoutFrame = CGRect(x: (gap.lowerBound + gap.upperBound - wide.width) / 2, y: top,
+                                  width: wide.width, height: wide.height)
+        } else {
+            readout.layout(stacked: true)
+            let tall = DistanceReadout.stackedSize
+            readoutFrame = CGRect(x: min(stickX - tall.width / 2, rightEdge - tall.width),
+                                  y: rightBlock.maxY + 10, width: tall.width, height: tall.height)
+        }
+        readoutBlock = readoutFrame
+        readout.position = CGPoint(x: readoutFrame.midX - size.width / 2,
+                                   y: size.height / 2 - readoutFrame.midY)
     }
 
-    func update(altitude a: Double, speed v: Double, stick: Double) {
+    func update(altitude a: Double, distance: Double, speed v: Double, stick: Double) {
+        readout.set(distance: distance, altitude: a)
         altitudeBar.setFraction(a / maxAltitude)
         speedBar.setFraction(v / maxSpeed, warning: v < stallSpeed)
         stickGauge.setStick(stick)
@@ -211,5 +241,86 @@ final class StickGauge: SKNode {
 
     func setStick(_ stick: Double) {
         knob.position = CGPoint(x: 0, y: CGFloat(stick) * (height / 2 - 15))
+    }
+}
+
+/// How far and how high, in feet: a caption and a number for each, side by
+/// side across the top, or one above the other where it's narrow.
+@MainActor
+final class DistanceReadout: SKNode {
+    static let wideSize = CGSize(width: 196, height: 52)
+    static let stackedSize = CGSize(width: 96, height: 94)
+
+    private let background = SKShapeNode()
+    private let distanceCaption = DistanceReadout.caption("distance")
+    private let altitudeCaption = DistanceReadout.caption("altitude")
+    private let distanceValue = DistanceReadout.value()
+    private let altitudeValue = DistanceReadout.value()
+    private var shownDistance = -1
+    private var shownAltitude = -1
+
+    override init() {
+        super.init()
+        background.fillColor = SKColor(white: 0, alpha: 0.3)
+        background.strokeColor = .clear
+        addChild(background)
+        for node in [distanceCaption, altitudeCaption, distanceValue, altitudeValue] { addChild(node) }
+        layout(stacked: false)
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    private static func caption(_ text: String) -> SKLabelNode {
+        let label = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+        label.text = text
+        label.fontSize = 13
+        label.fontColor = SKColor(white: 1, alpha: 0.85)
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        return label
+    }
+
+    private static func value() -> SKLabelNode {
+        let label = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+        label.fontSize = 19
+        label.fontColor = .white
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        return label
+    }
+
+    func layout(stacked: Bool) {
+        let size = stacked ? Self.stackedSize : Self.wideSize
+        background.path = CGPath(roundedRect: CGRect(x: -size.width / 2, y: -size.height / 2,
+                                                     width: size.width, height: size.height),
+                                 cornerWidth: 14, cornerHeight: 14, transform: nil)
+        if stacked {
+            distanceCaption.position = CGPoint(x: 0, y: 34)
+            distanceValue.position = CGPoint(x: 0, y: 15)
+            altitudeCaption.position = CGPoint(x: 0, y: -12)
+            altitudeValue.position = CGPoint(x: 0, y: -31)
+        } else {
+            let column = size.width / 4
+            distanceCaption.position = CGPoint(x: -column, y: 12)
+            distanceValue.position = CGPoint(x: -column, y: -9)
+            altitudeCaption.position = CGPoint(x: column, y: 12)
+            altitudeValue.position = CGPoint(x: column, y: -9)
+        }
+    }
+
+    /// In metres; shown in whole feet.
+    func set(distance: Double, altitude: Double) {
+        let d = Int(Feet.fromMetres(distance).rounded())
+        let a = Int(Feet.fromMetres(altitude).rounded())
+        if d != shownDistance {
+            shownDistance = d
+            distanceValue.text = "\(d.formatted()) ft"
+        }
+        if a != shownAltitude {
+            shownAltitude = a
+            altitudeValue.text = "\(a.formatted()) ft"
+        }
     }
 }

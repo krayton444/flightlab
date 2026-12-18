@@ -1,6 +1,6 @@
 import Foundation
 
-// Game rules for the prediction step (M3). Pure arithmetic on paths in world
+// Game rules for the prediction step (M3). Pure arithmetic in world
 // metres, kept apart from the flight model and from any UI framework so it
 // runs under `swift test` on the command line. The app compiles these same
 // sources into its own target.
@@ -17,50 +17,65 @@ public struct PathPoint: Sendable, Equatable {
     }
 }
 
-/// The line he drags before launch: where he thinks the glider will go.
-///
-/// It always starts at the launch point and only ever runs forward, so it is
-/// a height for every distance, which is what gets compared with the flight.
-/// A finger that wanders backwards is ignored rather than corrected.
-public struct PredictedPath: Sendable, Equatable {
-    /// Points closer together than this, along the ground, are dropped.
-    public static let minStep = 0.5
-    /// A line shorter than this, along the ground, isn't a prediction yet.
-    public static let minimumReach = 5.0
-    /// When he lets go in mid-air the line carries on down to the ground,
-    /// at his own average slope but never flatter than this (about 5°), so a
-    /// line that stops climbing still comes down somewhere.
-    public static let shallowestFinish = -0.08
+/// Feet for the child-facing readouts. Everything underneath stays in
+/// metres; this is only for what he reads.
+public enum Feet {
+    public static let metresPerFoot = 0.3048
 
-    public private(set) var points: [PathPoint]
+    public static func fromMetres(_ metres: Double) -> Double { metres / metresPerFoot }
+    public static func toMetres(_ feet: Double) -> Double { feet * metresPerFoot }
+}
 
-    public init(start: PathPoint) {
-        points = [start]
+/// Where he thinks the glider will come down: one tap on the ground before
+/// the throw. Distance along the ground from the cliff edge, in metres,
+/// snapped to the nearest 10 ft so the number he reads is a round one.
+public struct LandingGuess: Sendable, Equatable {
+    public static let snapFeet = 10.0
+
+    public let distance: Double
+
+    /// `range` is the stretch of ground he can tap on, in metres.
+    public init(distance: Double, within range: ClosedRange<Double>) {
+        let clamped = min(max(distance, range.lowerBound), range.upperBound)
+        let feet = (Feet.fromMetres(clamped) / Self.snapFeet).rounded() * Self.snapFeet
+        self.distance = min(max(Feet.toMetres(feet), range.lowerBound), range.upperBound)
     }
 
-    public var start: PathPoint { points[0] }
-    public var end: PathPoint { points[points.count - 1] }
+    public var feet: Double { Feet.fromMetres(distance) }
+}
 
-    /// The line has reached the ground.
-    public var hasLanded: Bool { points.count > 1 && end.y <= 0 }
+/// How close his tap came to where it actually landed.
+public struct LandingResult: Sendable, Equatable {
+    /// Where he guessed, in metres from the cliff edge.
+    public let guess: Double
+    /// Where it touched down, in metres from the cliff edge.
+    public let flown: Double
+    /// 0 to 3.
+    public let stars: Int
 
-    /// Adds where the finger is now, if it has moved forward.
-    public mutating func extend(to p: PathPoint) {
-        guard !hasLanded, p.x >= end.x + Self.minStep else { return }
-        points.append(PathPoint(x: p.x, y: max(0, p.y)))
+    /// The miss is judged against how far it flew, so 30 m out on a 370 m
+    /// glide counts the same as 8 m out on a 100 m one. Below this distance
+    /// the yardstick stops shrinking, so a short crash isn't scored to the
+    /// metre.
+    public static let shortestYardstick = 100.0
+    /// Largest miss, as a fraction of the yardstick, that still earns 3, 2
+    /// and 1 stars. On the 378 m hands-off glide: within about 100 ft for
+    /// 3, 200 ft for 2, 370 ft for 1.
+    public static let starThresholds = [0.08, 0.16, 0.30]
+
+    public init(guess: LandingGuess, flownDistance: Double) {
+        self.guess = guess.distance
+        flown = flownDistance
+        stars = Self.stars(miss: abs(flownDistance - guess.distance), flown: flownDistance)
     }
 
-    /// Finger lifted: bring the line down to the ground if it isn't already.
-    public mutating func finish() {
-        guard points.count > 1, end.y > 0 else { return }
-        let run = end.x - start.x
-        let average = run > 0 ? (end.y - start.y) / run : Self.shallowestFinish
-        let slope = min(average, Self.shallowestFinish)
-        points.append(PathPoint(x: end.x + end.y / -slope, y: 0))
-    }
+    /// How far off the guess was, in metres.
+    public var miss: Double { abs(flown - guess) }
 
-    /// Long enough to count as a prediction.
-    public var isUsable: Bool { end.x - start.x >= Self.minimumReach }
+    public static func stars(miss: Double, flown: Double) -> Int {
+        let fraction = miss / max(abs(flown), shortestYardstick)
+        return starThresholds.filter { fraction <= $0 }.count
+    }
 }
 
 public enum PathMath {
@@ -88,50 +103,5 @@ public enum PathMath {
             result.append(PathPoint(x: p.x, y: max(0, p.y)))
         }
         return result
-    }
-}
-
-/// How close the prediction came to the flight.
-public struct PredictionResult: Sendable, Equatable {
-    /// Average height difference between the two lines, over the whole
-    /// distance either of them covers, as a fraction of the launch height.
-    /// Where one has landed and the other hasn't, the one on the ground
-    /// counts as height 0, so guessing the wrong distance costs as much as
-    /// guessing the wrong height.
-    public let gap: Double
-    /// 0 to 3.
-    public let stars: Int
-    public let predicted: [PathPoint]
-    public let flown: [PathPoint]
-
-    /// Largest gap that still earns 3, 2 and 1 stars. Measured on the Python
-    /// reference (hands-off, sweet-spot ballast, lands at 378 m): a straight
-    /// line to the right spot scores 0.02, landing 15% long 0.06, 30% long
-    /// 0.11, twice as far 0.25, half as far 0.26, a nose-dive into the foot
-    /// of the cliff 0.49.
-    public static let starThresholds = [0.07, 0.14, 0.25]
-
-    public init(predicted: PredictedPath, flown: [PathPoint], launchHeight: Double) {
-        self.predicted = predicted.points
-        self.flown = PathMath.forwardEnvelope(flown)
-        gap = Self.gap(predicted: predicted.points, flown: self.flown, launchHeight: launchHeight)
-        stars = Self.stars(forGap: gap)
-    }
-
-    public static func gap(predicted: [PathPoint], flown: [PathPoint], launchHeight: Double,
-                           samples: Int = 240) -> Double {
-        let start = min(predicted.first?.x ?? 0, flown.first?.x ?? 0)
-        let end = max(predicted.last?.x ?? 0, flown.last?.x ?? 0)
-        guard end > start, launchHeight > 0 else { return 0 }
-        var total = 0.0
-        for i in 0 ..< samples {
-            let x = start + (end - start) * (Double(i) + 0.5) / Double(samples)
-            total += abs(PathMath.height(of: predicted, at: x) - PathMath.height(of: flown, at: x))
-        }
-        return total / Double(samples) / launchHeight
-    }
-
-    public static func stars(forGap gap: Double) -> Int {
-        starThresholds.filter { gap <= $0 }.count
     }
 }

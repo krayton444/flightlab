@@ -22,21 +22,29 @@ final class GameModel {
     /// fast to see cause and effect at full speed.
     static let replaySpeed = 0.25
 
-    /// `.ready` is the planning screen: he drags his prediction here before
-    /// every throw.
+    /// `.ready` is the planning screen: he taps where he thinks it'll land
+    /// before every throw.
     var phase: Phase = .ready
     private(set) var flightCount = 0
 
-    // Prediction (M3). The line he drew, kept between flights so a relaunch
-    // costs one tap; he can redraw it whenever he likes. The first throw
-    // waits for one.
-    var prediction: PredictedPath?
-    /// How close the last flight's prediction came, if it had one.
-    private(set) var lastResult: PredictionResult?
+    // Prediction (M3). Where he tapped, kept between flights so a relaunch
+    // costs one tap; he can move it whenever he likes. The first throw waits
+    // for one.
+    var guess: LandingGuess?
+    /// How close the last flight's guess came, if it had one.
+    private(set) var lastResult: LandingResult?
     /// The last flight's path, drawn faintly on the planning screen.
     private(set) var lastFlownPath: [PathPoint] = []
+    /// How far the last flight got along the ground, in metres.
+    private(set) var lastDistance = 0.0
+    /// His longest flight so far, in metres, kept on the device between
+    /// launches. Scripted CI runs keep their own and don't touch it.
+    private(set) var bestDistance: Double?
+    /// The last flight beat the one before it.
+    private(set) var lastWasBest = false
+    private static let bestKey = "FLBestDistance"
 
-    var canThrow: Bool { prediction?.isUsable ?? false }
+    var canThrow: Bool { guess != nil }
 
     // Ballast (M4). The centre of gravity he sets with the slider in the
     // hangar. It starts nose-heavy: steady and easy, but steep and short, so
@@ -79,6 +87,8 @@ final class GameModel {
         scene.model = self
         if let mode = UserDefaults.standard.string(forKey: "FLDemo") {
             demo = DemoDirector(mode: mode, model: self)
+        } else if UserDefaults.standard.object(forKey: Self.bestKey) != nil {
+            bestDistance = UserDefaults.standard.double(forKey: Self.bestKey)
         }
     }
 
@@ -93,11 +103,15 @@ final class GameModel {
 
     func flightEnded(_ outcome: Outcome) {
         lastOutcome = outcome
-        let flown = scene.flownPath()
-        lastFlownPath = flown
-        lastResult = prediction.map {
-            PredictionResult(predicted: $0, flown: flown, launchHeight: FlightScene.launchAltitude)
+        lastFlownPath = scene.flownPath()
+        let distance = max(0, scene.state.x)
+        lastDistance = distance
+        lastWasBest = distance > (bestDistance ?? 0)
+        if lastWasBest {
+            bestDistance = distance
+            if demo == nil { UserDefaults.standard.set(distance, forKey: Self.bestKey) }
         }
+        lastResult = guess.map { LandingResult(guess: $0, flownDistance: distance) }
         phase = .ended(outcome)
         demo?.flightEnded(outcome)
     }

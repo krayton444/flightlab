@@ -52,6 +52,8 @@ These exist because the game fails at its purpose without them.
   trips everyone up; `testStaticMarginSignConvention` guards it.
 - World frame: +X right, +Y up. Pitch is nose-up from +X.
 - SI throughout the model. Convert to points only at the rendering boundary.
+- What he reads is in feet (distance, altitude, the poles, the end card).
+  Convert with `Feet` / `FeetText`, at the display only.
 - Part positions are in body frame from the airframe origin, **not from the CG**
   — the CG moves when the player slides ballast and the parts do not.
 - `FlightCore` must not import SpriteKit, SwiftUI or UIKit. It stays testable

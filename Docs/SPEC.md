@@ -28,15 +28,17 @@ is how these games fail.
    as he builds: a stability bar, a weight indicator, a balance-point marker
    shown on a seesaw. Nothing is blocked — he can build something that cannot
    possibly fly and the game will let him launch it.
-2. **Predict.** Before launch he drags a line showing where he thinks it will
-   go. This step is not optional and it is not skippable.
+2. **Predict.** Before launch he taps the spot on the ground where he thinks
+   it will land; a red pole every 100 ft gives him something to read it
+   against. This step is not optional and it is not skippable.
 3. **Fly.** Side view, aircraft roughly centred, world scrolling past. One
    control: pitch, as a vertical drag or a two-button pair. Flight lasts
    15–40 seconds.
 4. **Replay.** The flight replays at quarter speed with force vectors drawn —
    lift and drag arrows on each surface, the velocity vector, the angle of
-   attack as a literal angle between two lines. His prediction line is drawn
-   alongside the actual path. He can scrub it.
+   attack as a literal angle between two lines. His guess stands on the
+   ground as a flag, so he sees the glider reach it or fall short. He can
+   scrub it.
 
 The replay is where the learning happens. The flight is just the thing that
 generates something to look at.
@@ -48,7 +50,13 @@ most educational games omit.
 
 Feedback alone does not teach. Prediction followed by feedback does — the
 learner has to commit to a belief before reality corrects it, or the correction
-has nothing to attach to. So: drag the line, then watch.
+has nothing to attach to. So: tap where it'll land, then watch.
+
+It began as a line drawn along the whole flight. On a phone held upright the
+course is a thin strip along the bottom of the screen and drawing on it is
+fiddly, so it became one tap on the landing spot, with the camera zooming in
+round his finger while it's down. The landing spot is where the line was
+scored hardest anyway.
 
 Score the *gap* between prediction and reality, not just distance flown. A child
 who predicts a bad flight accurately has understood something, and the game
@@ -90,7 +98,11 @@ courses that demand different compromises.
 
 - **Meters, not numbers.** Static margin is a red-to-green bar. Weight is a
   bar. An optional detail panel can show figures for a child who wants them —
-  and he might — but the primary readout is always graphical.
+  and he might — but the primary readout is always graphical. Distance and
+  altitude are the exception: they are shown in feet beside the meters, the
+  poles carry their distance in feet, and the end card says how far it flew,
+  his best, and how far off his guess was. Feet because that's what he
+  measures things in; the model stays in metres underneath.
 - **Nothing is blocked.** He can build a tailless nose-heavy brick and launch
   it. The game's job is to make the failure legible, not to prevent it.
 - **Failure is cheap and fast.** Crash to relaunch in under two seconds. No
@@ -111,7 +123,7 @@ In rough priority order:
 3. Lift and drag arrows per surface, scaled to force.
 4. CG marker and neutral-point marker on the same axis, so the relationship
    between them is spatial rather than numerical.
-5. The prediction line versus the actual path.
+5. His guess, as a flag on the ground, against where it actually came down.
 
 ## Explicitly out of scope
 

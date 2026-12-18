@@ -85,8 +85,8 @@ final class FlightScene: SKScene {
     private var pendingStart = false
     static let launchZoomDuration = 0.7
 
-    // Planning (M3): the whole course in view, true scale, and his
-    // prediction drawn on it with a finger.
+    // Planning (M3): the whole course in view, true scale, and his guess
+    // of where it'll land, placed with one tap.
     /// What the planning view shows, in metres: from just behind the cliff to
     /// past the longest hands-off glide (378 m), up to above the cliff top.
     static let planMinX = -12.0
@@ -104,14 +104,34 @@ final class FlightScene: SKScene {
     static let guessColour = SKColor(red: 1.0, green: 0.55, blue: 0.10, alpha: 1)
     private let planNode = SKNode()
     private let startMarker = SKShapeNode(circleOfRadius: 10)
-    private let ruler = SKNode()
-    private let predictionLine = SKShapeNode()
+    /// A red pole every 100 ft, with its distance on it where there's room.
+    private var rulerPoles: [RulerPole] = []
+    private var rulerZoom: CGFloat = 0
     private let ghostLine = SKShapeNode()
-    /// Replay: from the glider to his guess at the same distance.
-    private let gapLine = SKShapeNode()
-    private let guessDot = SKShapeNode(circleOfRadius: 10)
-    private var draft: PredictedPath?
+    /// His guess, on the ground: on the planning screen, in flight and in the
+    /// replay, so he can see it coming.
+    private let guessFlag = GuessFlagNode()
     private var drawnPlanZoom: CGFloat = 0
+
+    // The guess is a tap, and on a phone the whole course is a thin strip,
+    // so the camera zooms in round his finger while it's down: the poles get
+    // big and the flag follows his finger, to the foot. Lifting the finger
+    // sets the guess and zooms back out.
+    /// 0 is the whole course, 1 all the way in.
+    private var magnify: CGFloat = 0
+    private var magnifyTarget: CGFloat = 0
+    /// Where the finger went down, across the screen, and the scene point
+    /// that was under it in the whole-course view: the zoom is about there.
+    private var magnifyAnchorX: CGFloat = 0
+    private var magnifyFocus: CGFloat = 0
+    /// Where the finger is now, across the screen, while it's down.
+    private var placingFingerX: CGFloat?
+    static let magnifyTime = 0.12
+    /// How far in the zoom goes: in to about 30 cm a point, so a finger can
+    /// pick the spot to a foot, but at least 1.5 times and at most 4.
+    var planningMagnification: CGFloat {
+        min(4, max(1.5, planningZoom / Units.pointsPerMetre / 0.3))
+    }
     var isPlanning: Bool { model?.phase == .ready }
     private var zoomAtImpact: CGFloat = 1
     private var frameDT = 0.0
@@ -203,25 +223,21 @@ final class FlightScene: SKScene {
         startMarker.position = Units.point(x: 0, y: Self.launchAltitude)
         startMarker.zPosition = 9
         planNode.addChild(startMarker)
-        ruler.zPosition = 4
-        planNode.addChild(ruler)
+        var feet = 100
+        while Feet.toMetres(Double(feet)) <= Self.planMaxX {
+            let pole = RulerPole(feet: feet)
+            pole.position = Units.point(x: Feet.toMetres(Double(feet)), y: 0)
+            pole.zPosition = 4
+            planNode.addChild(pole)
+            rulerPoles.append(pole)
+            feet += 100
+        }
         planNode.isHidden = true
         addChild(planNode)
 
-        predictionLine.strokeColor = Self.guessColour
-        predictionLine.lineCap = .round
-        predictionLine.lineJoin = .round
-        predictionLine.zPosition = 7
-        predictionLine.isHidden = true
-        addChild(predictionLine)
-        gapLine.zPosition = 19
-        gapLine.isHidden = true
-        addChild(gapLine)
-        guessDot.fillColor = Self.guessColour
-        guessDot.strokeColor = .white
-        guessDot.zPosition = 19
-        guessDot.isHidden = true
-        addChild(guessDot)
+        guessFlag.zPosition = 18
+        guessFlag.isHidden = true
+        addChild(guessFlag)
 
         flightPath.zPosition = 6
         flightPath.isHidden = true
@@ -307,7 +323,7 @@ final class FlightScene: SKScene {
 
     // MARK: - Planning
 
-    /// The planning screen: whole course in view, his last prediction and
+    /// The planning screen: whole course in view, his last flight and
     /// last flight drawn on it, ready for a new line or a throw.
     func enterPlanning() {
         exitReplay()
@@ -317,9 +333,13 @@ final class FlightScene: SKScene {
         resetToLaunch()
         trail.path = nil
         drawnPlanZoom = 0
+        rulerZoom = 0
+        magnify = 0
+        magnifyTarget = 0
+        placingFingerX = nil
         planNode.isHidden = false
-        predictionLine.isHidden = false
         hud.isHidden = true
+        scenery.showsPostLabels = false
     }
 
     /// Moves the centre of gravity, on the planning screen only: rebuilds the
@@ -345,10 +365,12 @@ final class FlightScene: SKScene {
     }
 
     private func leavePlanning() {
-        draft = nil
+        placingFingerX = nil
+        magnify = 0
+        magnifyTarget = 0
         planNode.isHidden = true
-        predictionLine.isHidden = true
         hud.isHidden = false
+        scenery.showsPostLabels = true
     }
 
     /// Fits the course into the safe area above the Throw button.
@@ -360,18 +382,46 @@ final class FlightScene: SKScene {
     }
 
     private func placePlanningCamera() {
-        let zoom = planningZoom
+        let base = planningZoom
+        if magnify != magnifyTarget {
+            magnify += (magnifyTarget - magnify) * CGFloat(min(1, frameDT / Self.magnifyTime))
+            if abs(magnifyTarget - magnify) < 0.003 { magnify = magnifyTarget }
+        }
+        let zoom = base + (base / planningMagnification - base) * magnify
         cameraNode.setScale(zoom)
-        // Ground line just above the reserve for the Throw button.
+        // Ground line just above the reserve for the Throw button, at every
+        // zoom, so zooming in only spreads the ground out sideways.
         let groundFromBottom = safeInsets.bottom + planBottomReserve
         let midX = (Self.planMinX + Self.planMaxX) / 2
-        let safeShift = (safeInsets.left - safeInsets.right) / 2 * zoom
-        cameraNode.position = CGPoint(x: Units.points(midX) - safeShift,
-                                      y: (size.height / 2 - groundFromBottom) * zoom)
+        let wholeX = Units.points(midX) - (safeInsets.left - safeInsets.right) / 2 * base
+        // Zoomed about where the finger went down: that spot stays put.
+        let x = magnify > 0 ? magnifyFocus - (magnifyAnchorX - size.width / 2) * zoom : wholeX
+        cameraNode.position = CGPoint(x: x, y: (size.height / 2 - groundFromBottom) * zoom)
         if zoom != drawnPlanZoom { redrawPlanning(zoom: zoom) }
         let halfWidth = Units.metres(size.width * 0.5 * zoom)
         let cx = Units.metres(cameraNode.position.x)
         scenery.update(visibleFrom: cx - halfWidth, to: cx + halfWidth)
+
+        if let finger = placingFingerX {
+            let distance = Units.metres(x + (finger - size.width / 2) * zoom)
+            showGuessFlag(LandingGuess(distance: distance, within: Self.guessRange))
+        } else {
+            showGuessFlag(model?.guess)
+        }
+    }
+
+    /// Where on the ground he can put his guess, in metres.
+    static let guessRange = 0.0 ... FlightScene.planMaxX
+
+    private func showGuessFlag(_ guess: LandingGuess?) {
+        guard let guess else {
+            guessFlag.isHidden = true
+            return
+        }
+        guessFlag.isHidden = false
+        guessFlag.position = Units.point(x: guess.distance, y: 0)
+        guessFlag.setScale(cameraNode.xScale)
+        guessFlag.text = FeetText.feet(guess.distance, step: LandingGuess.snapFeet)
     }
 
     /// Line widths and markers are sized in screen points, so they are
@@ -380,20 +430,7 @@ final class FlightScene: SKScene {
         drawnPlanZoom = zoom
         startMarker.setScale(1.1 * zoom)
         startMarker.lineWidth = 2.5 / 1.1
-
-        ruler.removeAllChildren()
-        // A tick every 50 m along the ground, taller every 100 m, so the
-        // distance he guesses is something he can measure.
-        var x = 50.0
-        while x <= Self.planMaxX {
-            let major = Int(x) % 100 == 0
-            let tick = SKSpriteNode(color: SKColor(red: 0.85, green: 0.20, blue: 0.15, alpha: 1),
-                                    size: CGSize(width: 3 * zoom, height: (major ? 18 : 10) * zoom))
-            tick.anchorPoint = CGPoint(x: 0.5, y: 0)
-            tick.position = Units.point(x: x, y: 0)
-            ruler.addChild(tick)
-            x += 50
-        }
+        layoutRuler(zoom: zoom)
 
         if let ghost = model?.lastFlownPath, ghost.count > 1 {
             let path = CGMutablePath()
@@ -403,23 +440,19 @@ final class FlightScene: SKScene {
         } else {
             ghostLine.path = nil
         }
-        drawPrediction(draft ?? model?.prediction, zoom: zoom)
     }
 
-    private func drawPrediction(_ prediction: PredictedPath?, zoom: CGFloat) {
-        guard let prediction, prediction.points.count > 1 else {
-            predictionLine.path = nil
-            return
+    /// Poles stay the same size on screen. Every one gets its distance when
+    /// they're far enough apart; otherwise every other one, or every fifth.
+    private func layoutRuler(zoom: CGFloat) {
+        guard zoom != rulerZoom else { return }
+        rulerZoom = zoom
+        let pointsPer100 = Units.points(Feet.toMetres(100)) / zoom
+        let step = [100, 200, 500, 1000].first { CGFloat($0) / 100 * pointsPer100 >= 72 } ?? 1000
+        for pole in rulerPoles {
+            pole.setScale(zoom)
+            pole.showsLabel = pole.feet % step == 0
         }
-        let path = CGMutablePath()
-        path.addLines(between: prediction.points.map { Units.point(x: $0.x, y: $0.y) })
-        predictionLine.path = path.copy(dashingWithPhase: 0, lengths: [16 * zoom, 9 * zoom])
-        predictionLine.lineWidth = 5 * zoom
-    }
-
-    private func worldPoint(of touch: UITouch) -> PathPoint {
-        let p = touch.location(in: self)
-        return PathPoint(x: Units.metres(p.x), y: Units.metres(p.y))
     }
 
     /// The flight so far, in metres, for scoring and for next time's ghost.
@@ -614,7 +647,8 @@ final class FlightScene: SKScene {
         } else {
             updateScenery()
         }
-        updateGapMarker(state: shownState, hidden: !isReplaying || showDebris)
+        showGuessFlag(model?.guess)
+        if isReplaying { placeAngleLabelClear() }
 
         updateShadow(x: shownState.x, altitude: max(shownState.y, 0), hidden: showDebris)
         trail.lineWidth = 2 * cameraNode.xScale
@@ -625,35 +659,20 @@ final class FlightScene: SKScene {
             trail.path = path
         }
 
-        hud.update(altitude: max(shownState.y, 0), speed: shownState.speed, stick: shownStick)
+        hud.update(altitude: max(shownState.y, 0), distance: max(shownState.x, 0),
+                   speed: shownState.speed, stick: shownStick)
     }
 
-    /// In the replay, a line from the glider to where he guessed it would
-    /// be at the same distance: short and green when he was close, long and
-    /// red when he wasn't, so the gap is something he sees at every moment.
-    private func updateGapMarker(state s: FlightState, hidden: Bool) {
-        guard !hidden, let guess = model?.lastResult?.predicted else {
-            gapLine.isHidden = true
-            guessDot.isHidden = true
-            return
+    /// Keeps the replay's angle number off the meters and the stick gauge.
+    private func placeAngleLabelClear() {
+        guard view != nil else { return }
+        let blocks: [CGRect?] = [hud.leftBlock, hud.rightBlock, hud.readoutBlock, legendFrame, replayBarFrame]
+        replayOverlay.avoid = blocks.compactMap { rect -> CGRect? in
+            guard let rect, !rect.isEmpty else { return nil }
+            let a = convertPoint(fromView: CGPoint(x: rect.minX, y: rect.minY))
+            let b = convertPoint(fromView: CGPoint(x: rect.maxX, y: rect.maxY))
+            return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
         }
-        let zoom = replayZoom
-        let actual = Units.point(x: s.x, y: max(s.y, 0))
-        let guessY = PathMath.height(of: guess, at: s.x)
-        let guessed = Units.point(x: s.x, y: guessY)
-        let miss = abs(guessY - max(s.y, 0))
-        let path = CGMutablePath()
-        path.move(to: actual)
-        path.addLine(to: guessed)
-        gapLine.path = path.copy(dashingWithPhase: 0, lengths: [6 * zoom, 5 * zoom])
-        gapLine.lineWidth = 3 * zoom
-        gapLine.strokeColor = ReplayOverlayNode.attachedGreen.mixed(
-            with: ReplayOverlayNode.stallRed, amount: min(1, miss / 6))
-        gapLine.isHidden = false
-        guessDot.position = guessed
-        guessDot.setScale(0.9 * zoom)
-        guessDot.lineWidth = 2 / 0.9
-        guessDot.isHidden = false
     }
 
     private func updateShadow(x: Double, altitude: Double, hidden: Bool) {
@@ -731,6 +750,7 @@ final class FlightScene: SKScene {
         let halfWidth = Units.metres(size.width * 0.5 * scale)
         let cx = Units.metres(cameraNode.position.x)
         scenery.update(visibleFrom: cx - halfWidth, to: cx + halfWidth)
+        scenery.setPostLabelScale(scale)
     }
 
     // MARK: - Touch
@@ -738,12 +758,15 @@ final class FlightScene: SKScene {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first, let view else { return }
         if isPlanning && !planNode.isHidden {
-            // A new line every time he puts his finger down, starting at the
-            // glider on the cliff top wherever he touches.
-            var line = PredictedPath(start: PathPoint(x: 0, y: Self.launchAltitude))
-            line.extend(to: worldPoint(of: touch))
-            draft = line
-            drawPrediction(line, zoom: planningZoom)
+            // Anywhere on the screen picks the distance below the finger;
+            // how high up he touches doesn't matter. Zoom in round it.
+            let x = touch.location(in: view).x
+            if magnify == 0 {
+                magnifyAnchorX = x
+                magnifyFocus = cameraNode.position.x + (x - size.width / 2) * cameraNode.xScale
+            }
+            placingFingerX = x
+            magnifyTarget = 1
             return
         }
         guard !isReplaying else { return }
@@ -752,10 +775,8 @@ final class FlightScene: SKScene {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if isPlanning, var line = draft, let touch = touches.first {
-            line.extend(to: worldPoint(of: touch))
-            draft = line
-            drawPrediction(line, zoom: planningZoom)
+        if isPlanning, placingFingerX != nil, let touch = touches.first, let view {
+            placingFingerX = touch.location(in: view).x
             return
         }
         guard let touch = touches.first, let view, let start = touchStartY else { return }
@@ -764,32 +785,43 @@ final class FlightScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishDraft()
+        finishGuess()
         touchStartY = nil
         touchStick = 0
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishDraft()
+        finishGuess()
         touchStartY = nil
         touchStick = 0
     }
 
-    /// Finger lifted: a line long enough becomes his prediction; a stray
-    /// tap leaves the old one as it was.
-    private func finishDraft() {
-        guard var line = draft else { return }
-        draft = nil
-        line.finish()
-        if line.isUsable { model?.prediction = line }
-        drawPrediction(model?.prediction, zoom: planningZoom)
+    /// Finger lifted: wherever the flag is now is his guess. Zoom back out.
+    private func finishGuess() {
+        guard let finger = placingFingerX else { return }
+        placingFingerX = nil
+        magnifyTarget = 0
+        let distance = Units.metres(cameraNode.position.x + (finger - size.width / 2) * cameraNode.xScale)
+        model?.guess = LandingGuess(distance: distance, within: Self.guessRange)
     }
 
-    /// For CI: puts a prediction in as if he had drawn it.
-    func setPrediction(_ line: PredictedPath) {
-        model?.prediction = line
-        drawPrediction(line, zoom: planningZoom)
+    /// For CI: puts a guess in as if he had tapped there.
+    func setGuess(metres: Double) {
+        model?.guess = LandingGuess(distance: metres, within: Self.guessRange)
     }
+
+    /// For CI: a finger held down over `metres` on the planning screen, to
+    /// show the zoom; `demoLiftFinger` lets go.
+    func demoHoldFinger(atMetres metres: Double) {
+        guard isPlanning else { return }
+        let x = (Units.points(metres) - cameraNode.position.x) / cameraNode.xScale + size.width / 2
+        magnifyAnchorX = x
+        magnifyFocus = Units.points(metres)
+        placingFingerX = x
+        magnifyTarget = 1
+    }
+
+    func demoLiftFinger() { finishGuess() }
 
     // MARK: - Replay
 
@@ -844,13 +876,6 @@ final class FlightScene: SKScene {
         replayOverlay.isHidden = false
         replayOverlay.zoom = replayZoom
         buildFlightPath()
-        if let guess = model?.lastResult?.predicted, guess.count > 1 {
-            let path = CGMutablePath()
-            path.addLines(between: guess.map { Units.point(x: $0.x, y: $0.y) })
-            predictionLine.path = path.copy(dashingWithPhase: 0, lengths: [16 * replayZoom, 9 * replayZoom])
-            predictionLine.lineWidth = 5 * replayZoom
-            predictionLine.isHidden = false
-        }
         cameraNode.run(.scale(to: replayZoom, duration: 0.35))
     }
 
@@ -860,9 +885,7 @@ final class FlightScene: SKScene {
         trail.isHidden = false
         flightPath.isHidden = true
         replayOverlay.isHidden = true
-        predictionLine.isHidden = true
-        gapLine.isHidden = true
-        guessDot.isHidden = true
+        replayOverlay.avoid = []
         cameraNode.removeAllActions()
         liveZoom = targetLiveZoom(altitude: state.y)
         cameraNode.setScale(liveZoom)

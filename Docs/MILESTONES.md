@@ -37,8 +37,9 @@ Done when: you can stall it deliberately and see exactly where the lift went.
 
 ## M3 — Prediction
 
-Pre-launch drag to place a prediction line. Draw it against the real path in the
-replay. Score the gap.
+Pre-launch tap on the ground where he thinks it'll land (it started as a
+drawn line; see SPEC). The flag stays up through the flight and the replay.
+Score the miss.
 
 Done when: predicting badly feels bad and predicting well feels good, with no
 text explaining either.
