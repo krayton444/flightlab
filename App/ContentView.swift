@@ -37,13 +37,20 @@ struct ContentView: View {
                     .font(.system(size: 44, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                BigButton(title: "Fly again", systemImage: "arrow.counterclockwise") {
-                    model.launch()
+                HStack(spacing: 16) {
+                    BigButton(title: "Watch replay", systemImage: "play.circle.fill", colour: .blue) {
+                        model.openReplay()
+                    }
+                    BigButton(title: "Fly again", systemImage: "arrow.counterclockwise") {
+                        model.launch()
+                    }
                 }
             }
             .padding(32)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
             .transition(.scale(scale: 0.9).combined(with: .opacity))
+        case .replay:
+            ReplayControls(model: model)
         }
     }
 }
@@ -51,6 +58,7 @@ struct ContentView: View {
 struct BigButton: View {
     let title: String
     let systemImage: String
+    var colour: Color = .orange
     let action: () -> Void
 
     var body: some View {
@@ -60,7 +68,7 @@ struct BigButton: View {
                 .padding(.horizontal, 32)
                 .padding(.vertical, 16)
                 .foregroundStyle(.white)
-                .background(Color.orange, in: Capsule())
+                .background(colour, in: Capsule())
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
         }
         .buttonStyle(.plain)
