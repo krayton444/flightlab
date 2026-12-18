@@ -70,6 +70,18 @@ final class SceneryNode: SKNode {
             node.addChild(bush)
         }
 
+        // Trees at true size, 5 to 10 m tall: something he knows the height
+        // of, so the glider's height above them means something. None on or
+        // under the cliff, and none in the yard round the house.
+        let treeCount = Int(rng.next(in: 0...2.6))
+        for _ in 0..<treeCount {
+            let tx = x0 + rng.next(in: 2...(Self.chunkWidth - 2))
+            let height = rng.next(in: 5...10)
+            let width = rng.next(in: 0.45...0.7)
+            guard tx > 6, !Self.landmarkClearance.contains(tx) else { continue }
+            node.addChild(Self.tree(at: tx, height: height, width: width, rng: &rng))
+        }
+
         // Enough clouds that one is nearly always on screen: high up, they
         // are the only thing that shows the glider is moving.
         for _ in 0..<7 {
@@ -94,6 +106,98 @@ final class SceneryNode: SKNode {
             cloud.addChild(puff)
         }
         return cloud
+    }
+
+    // MARK: - Things of a known size
+
+    /// Ground kept clear of random trees, round the house and its own trees.
+    static let landmarkClearance = 8.0 ... 40.0
+
+    private static let trunkColour = SKColor(red: 0.42, green: 0.29, blue: 0.18, alpha: 1)
+    private static let leafColour = SKColor(red: 0.19, green: 0.42, blue: 0.18, alpha: 1)
+
+    /// A tree `height` metres tall; `width` is the crown's width as a
+    /// fraction of its height.
+    static func tree(at x: Double, height: Double, width: Double, rng: inout ChunkRandom) -> SKNode {
+        let tree = SKNode()
+        tree.position = Units.point(x: x, y: 0)
+        tree.zPosition = -2
+        let trunkHeight = height * 0.38
+        let trunk = SKSpriteNode(color: trunkColour,
+                                 size: CGSize(width: Units.points(max(0.25, height * 0.045)),
+                                              height: Units.points(trunkHeight + 0.5)))
+        trunk.anchorPoint = CGPoint(x: 0.5, y: 0)
+        tree.addChild(trunk)
+        let crownHeight = height - trunkHeight + 0.4
+        let crownWidth = height * width
+        for i in 0..<3 {
+            let w = crownWidth * [1.0, 0.8, 0.62][i]
+            let h = crownHeight * [0.62, 0.55, 0.45][i]
+            let puff = SKShapeNode(ellipseOf: CGSize(width: Units.points(w), height: Units.points(h)))
+            let shade = [1.0, 0.9, 1.1][i] * rng.next(in: 0.92...1.08)
+            puff.fillColor = SKColor(red: 0.19 * shade, green: 0.42 * shade, blue: 0.18 * shade, alpha: 1)
+            puff.strokeColor = .clear
+            puff.position = Units.point(x: rng.next(in: -0.06...0.06) * crownWidth,
+                                        y: trunkHeight + [0.28, 0.5, 0.7][i] * crownHeight)
+            tree.addChild(puff)
+        }
+        return tree
+    }
+
+    /// A two-storey house and its trees a little way out from the cliff:
+    /// the door is a person's height, the roof about 8 m up. The first
+    /// thing below him when he launches that he knows the size of.
+    static func makeLandmarks() -> SKNode {
+        let node = SKNode()
+        node.zPosition = -3
+        let houseX = 20.0, wallWidth = 8.0, wallHeight = 5.6, ridge = 8.2
+
+        let walls = SKSpriteNode(color: SKColor(red: 0.93, green: 0.88, blue: 0.78, alpha: 1),
+                                 size: CGSize(width: Units.points(wallWidth), height: Units.points(wallHeight)))
+        walls.anchorPoint = CGPoint(x: 0.5, y: 0)
+        walls.position = Units.point(x: houseX, y: 0)
+        node.addChild(walls)
+
+        let roofPath = CGMutablePath()
+        roofPath.addLines(between: [
+            Units.point(x: houseX - wallWidth / 2 - 0.5, y: wallHeight),
+            Units.point(x: houseX, y: ridge),
+            Units.point(x: houseX + wallWidth / 2 + 0.5, y: wallHeight)
+        ])
+        roofPath.closeSubpath()
+        let roof = SKShapeNode(path: roofPath)
+        roof.fillColor = SKColor(red: 0.70, green: 0.25, blue: 0.18, alpha: 1)
+        roof.strokeColor = SKColor(red: 0.50, green: 0.17, blue: 0.12, alpha: 1)
+        roof.lineWidth = 3
+        node.addChild(roof)
+
+        let chimney = SKSpriteNode(color: SKColor(red: 0.55, green: 0.30, blue: 0.22, alpha: 1),
+                                   size: CGSize(width: Units.points(0.7), height: Units.points(2.0)))
+        chimney.anchorPoint = CGPoint(x: 0.5, y: 0)
+        chimney.position = Units.point(x: houseX + 2.2, y: wallHeight + 0.9)
+        chimney.zPosition = -0.1
+        node.addChild(chimney)
+
+        // Door 2.1 m: about a grown-up's height.
+        let door = SKSpriteNode(color: SKColor(red: 0.36, green: 0.22, blue: 0.14, alpha: 1),
+                                size: CGSize(width: Units.points(1.0), height: Units.points(2.1)))
+        door.anchorPoint = CGPoint(x: 0.5, y: 0)
+        door.position = Units.point(x: houseX - 1.4, y: 0)
+        node.addChild(door)
+
+        let glass = SKColor(red: 0.55, green: 0.75, blue: 0.92, alpha: 1)
+        for (wx, wy) in [(houseX + 1.6, 0.9), (houseX - 2.6, 3.3), (houseX + 1.6, 3.3)] {
+            let window = SKSpriteNode(color: glass, size: CGSize(width: Units.points(1.2), height: Units.points(1.2)))
+            window.anchorPoint = CGPoint(x: 0.5, y: 0)
+            window.position = Units.point(x: wx, y: wy)
+            node.addChild(window)
+        }
+
+        var rng = ChunkRandom(seed: 0x5EED_0F_70A5)
+        for (tx, th) in [(11.5, 6.5), (29.0, 9.0), (33.5, 7.0)] {
+            node.addChild(tree(at: tx, height: th, width: 0.55, rng: &rng))
+        }
+        return node
     }
 
     /// The launch cliff. Its lip is just behind the tail at launch.
