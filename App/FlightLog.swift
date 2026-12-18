@@ -1,7 +1,19 @@
 import Foundation
 import FlightCore
 
-/// One row per simulation step, for the CI demo's CSV.
+/// One recorded simulation step: everything the replay needs to redraw it.
+struct RecordedFrame {
+    let time: Double
+    let frame: SimulationFrame
+    let stick: Double
+    let elevator: Double
+
+    var wing: PanelDiagnostic? {
+        frame.diagnostics.first { $0.panelID == "wing" }
+    }
+}
+
+/// CSV row for the CI demo, derived from a recorded frame.
 struct FlightLogRow {
     let time: Double
     let x: Double
@@ -14,17 +26,16 @@ struct FlightLogRow {
     let stick: Double
     let elevatorDegrees: Double
 
-    init(time: Double, frame: SimulationFrame, stick: Double, elevator: Double) {
-        let wing = frame.diagnostics.first { $0.panelID == "wing" }
-        self.time = time
-        x = frame.state.x
-        y = frame.state.y
-        speed = frame.state.speed
-        pitchDegrees = frame.state.pitch * 180 / .pi
-        bodyAoADegrees = frame.angleOfAttack * 180 / .pi
-        wingAoADegrees = (wing?.angleOfAttack ?? 0) * 180 / .pi
-        wingStall = wing?.stallSeverity ?? 0
-        self.stick = stick
-        elevatorDegrees = elevator * 180 / .pi
+    init(_ r: RecordedFrame) {
+        time = r.time
+        x = r.frame.state.x
+        y = r.frame.state.y
+        speed = r.frame.state.speed
+        pitchDegrees = r.frame.state.pitch * 180 / .pi
+        bodyAoADegrees = r.frame.angleOfAttack * 180 / .pi
+        wingAoADegrees = (r.wing?.angleOfAttack ?? 0) * 180 / .pi
+        wingStall = r.wing?.stallSeverity ?? 0
+        stick = r.stick
+        elevatorDegrees = r.elevator * 180 / .pi
     }
 }

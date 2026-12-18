@@ -169,4 +169,22 @@ final class FlightCoreTests: XCTestCase {
         XCTAssertEqual(frame.diagnostics.count, a.panels.count)
         XCTAssertEqual(Set(frame.diagnostics.map(\.panelID)), Set(a.panels.map(\.id)))
     }
+
+    /// The replay draws angle of attack as the angle between the chord line and
+    /// the local flow arrow. That picture is only honest if the flow angle it
+    /// draws is the one the model used.
+    func testLocalFlowReproducesAngleOfAttack() {
+        let a = Catalog.referenceGlider()
+        let elevator = -3.0 * .pi / 180
+        let start = FlightState(x: 0, y: 100, velocityX: 9, velocityY: -2,
+                                pitch: 0.2, pitchRate: 0.8)
+        let frame = Simulator(airframe: a).step(start, dt: 1.0 / 120.0, elevator: elevator)
+        for diag in frame.diagnostics {
+            let panel = a.panels.first { $0.id == diag.panelID }!
+            let incidence = panel.incidence + (panel.isControlSurface ? elevator : 0)
+            XCTAssertEqual(incidence - diag.localFlowAngle, diag.angleOfAttack, accuracy: 1e-12,
+                           "\(diag.panelID)")
+            XCTAssertGreaterThan(diag.localSpeed, 5)
+        }
+    }
 }

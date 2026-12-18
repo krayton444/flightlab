@@ -134,9 +134,14 @@ final class AircraftNode: SKNode {
     }
 
     /// The whole tail moves with the elevator, exactly as the model has it.
-    func update(elevator: Double) {
+    /// Each lifting surface reddens as it goes past its stall break.
+    func update(elevator: Double, diagnostics: [PanelDiagnostic]?) {
         for (_, surface) in controlSurfaces {
             surface.node.zRotation = CGFloat(surface.incidence + elevator)
+        }
+        for (id, shape) in surfaceShapes {
+            let severity = diagnostics?.first { $0.panelID == id }?.stallSeverity ?? 0
+            shape.fillColor = Self.wingColour.mixed(with: ReplayOverlayNode.stallRed, amount: severity)
         }
     }
 
@@ -162,5 +167,18 @@ final class AircraftNode: SKNode {
 
     func clearCrash() {
         parent?.children.filter { $0.name == "crashPuff" }.forEach { $0.removeFromParent() }
+    }
+}
+
+extension SKColor {
+    /// Linear blend towards `other`; `amount` 0 is self, 1 is other.
+    func mixed(with other: SKColor, amount: Double) -> SKColor {
+        let t = CGFloat(min(1, max(0, amount)))
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return SKColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t,
+                       blue: b1 + (b2 - b1) * t, alpha: a1 + (a2 - a1) * t)
     }
 }
