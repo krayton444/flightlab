@@ -39,7 +39,8 @@ final class DemoDirector {
         shotsURL = docs.appendingPathComponent("demo-shots.txt")
         steps = Self.script(named: mode)
         // The earlier scripts were written for the best balance; only the
-        // ballast script starts from the game's nose-heavy default.
+        // ballast script starts from the game's nose-heavy default. Every
+        // script starts from the starting glider, whatever was saved.
         if mode != "m4" { model.ballast = Catalog.ballastSweetSpot }
         write("demo \(mode) started")
     }
@@ -135,65 +136,83 @@ final class DemoDirector {
                 Step(name: "done", isReady: afterEnd(3)) { _ in }
             ]
         case "m3":
-            // Guess, fly, see how close it was. Long waits because the
-            // simulator's screenshots run seconds behind while it records.
-            // First a finger held on the course to show the zoom, lifted at
-            // about 1,200 ft, close to where a hands-off glide lands; then a
-            // far-off guess for a flight pushed into the ground.
-            let guess = { (metres: Double) in { (d: DemoDirector) -> Void in d.model?.scene.setGuess(metres: metres) } }
-            let result = { (d: DemoDirector) -> Void in
-                guard let m = d.model, let r = m.lastResult else { return d.write("no guess") }
-                d.write(String(format: "flew %.0f m, guessed %.0f m, off by %.0f m, %d stars",
-                               r.flown, r.guess, r.miss, r.stars))
+            // The parts picker. Open it on the starting glider, build a big
+            // nose-weighted glider and paint it, set the ballast where its
+            // track is steady and throw it; then a propeller plane; then the
+            // tail off, which tumbles. Long waits because the simulator's
+            // screenshots run seconds behind while it records.
+            let ready = { (d: DemoDirector) -> Bool in
+                d.sinceLastStep >= 1.5 && !(d.model?.checkingBands ?? true)
             }
-            return [
-                Step(name: "", isReady: wait(1.5)) { $0.model?.scene.demoHoldFinger(atMetres: 365) },
-                Step(name: "plan: finger down, zoomed in", isReady: wait(1)) { _ in },
-                Step(name: "", isReady: waitForShot(6)) { $0.model?.scene.demoLiftFinger() },
-                Step(name: "plan: guess set, zoomed back out", isReady: wait(1.5)) { _ in },
-                Step(name: "throw hands-off", isReady: waitForShot(6)) { $0.model?.launch(autopilot: Autopilot([])) },
-                Step(name: "flying toward the flag", isReady: { d in (d.model?.scene.simTime ?? 0) >= 24 }) { d in
-                    d.model?.scene.demoHold = 12
-                },
-                Step(name: "end card, close guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay near the end", isReady: afterEnd(20)) { d in
-                    guard let model = d.model else { return }
-                    model.openReplay()
-                    model.isReplayPlaying = false
-                    model.replayTime = max(0, model.scene.recordingDuration - 1.2)
-                },
-                Step(name: "plan again: last flight and old guess", isReady: wait(14)) { $0.model?.plan() },
-                Step(name: "plan: guess it goes a long way", isReady: waitForShot(8), action: guess(400)),
-                Step(name: "throw pushed in", isReady: waitForShot(8)) { $0.model?.launch(autopilot: pushIn) },
-                Step(name: "end card, far-off guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 3 s", isReady: afterEnd(20)) { d in
-                    d.model?.openReplay()
-                    d.model?.isReplayPlaying = false
-                    d.model?.replayTime = 3
-                },
-                Step(name: "done", isReady: wait(14)) { _ in }
-            ]
-        case "m4":
-            // Three balances, each guessed and flown hands-off: the
-            // nose-heavy start (steady, short), the best spot (long), and
-            // too far back (it pitches up, stalls and tumbles). The replay of
-            // the last one stops where the balance point has moved behind
-            // the neutral point's safe margin.
-            let guess = { (metres: Double) in { (d: DemoDirector) -> Void in d.model?.scene.setGuess(metres: metres) } }
+            let balance = { (d: DemoDirector) -> Void in
+                guard let m = d.model else { return }
+                m.ballast = HandsOff.middleOfSteady(m.bands) ?? Catalog.ballastSweetSpot
+                NSLog("FLDemo %@ ballast %.3f reads %@", m.plane.name as NSString, m.ballast,
+                      HangarPanel.word(for: m.stability) as NSString)
+            }
             let result = { (d: DemoDirector) -> Void in
                 guard let m = d.model else { return }
-                NSLog("FLDemo balance %.3f m, flew %.0f m, %d stars",
-                      m.ballast, m.lastDistance, m.lastResult?.stars ?? -1)
+                d.write(String(format: "%@ flew %.0f m, %d stars", m.plane.name, m.lastDistance, m.lastStars))
+            }
+            let flown = { (t: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.simTime ?? 0) >= t } }
+            return [
+                Step(name: "", isReady: wait(1.5)) { $0.model?.showingBuilder = true },
+                Step(name: "builder: the starting glider", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: waitForShot(6)) { d in
+                    guard let m = d.model else { return }
+                    m.plane.build = PlaneBuild(wing: .large, tail: .large, body: .long, nose: .weight)
+                    m.plane.bodyPaint = .green
+                    m.plane.wingPaint = .white
+                    m.plane.name = "Hawk"
+                },
+                Step(name: "builder: big wing, big tail, nose weight", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: { d in waitForShot(6)(d) && ready(d) }) { d in
+                    d.model?.showingBuilder = false
+                    balance(d)
+                },
+                Step(name: "hangar: balanced for the heavy nose", isReady: wait(1.5)) { _ in },
+                Step(name: "throw hands-off", isReady: waitForShot(6)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "flying past a star flag", isReady: flown(24)) { $0.model?.scene.demoHold = 12 },
+                Step(name: "end card, Hawk", isReady: afterEnd(2.5), action: result),
+                Step(name: "", isReady: afterEnd(16)) { d in
+                    d.model?.plan()
+                    d.model?.plane.build.nose = .propeller
+                    d.model?.plane.name = "Buzz"
+                    d.model?.plane.bodyPaint = .purple
+                    d.model?.plane.wingPaint = .yellow
+                },
+                Step(name: "", isReady: ready, action: balance),
+                Step(name: "hangar: propeller", isReady: wait(1.5)) { _ in },
+                Step(name: "throw with the motor", isReady: waitForShot(6)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "motor running", isReady: flown(2)) { $0.model?.scene.demoHold = 10 },
+                Step(name: "end card, Buzz", isReady: afterEnd(2.5), action: result),
+                Step(name: "", isReady: afterEnd(16)) { d in
+                    d.model?.plan()
+                    d.model?.plane.build.tail = .none
+                    d.model?.plane.name = "No Tail"
+                },
+                Step(name: "hangar: no tail, tumbles", isReady: ready) { _ in },
+                Step(name: "throw without a tail", isReady: waitForShot(6)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "end card, no tail", isReady: afterEnd(2.5), action: result),
+                Step(name: "done", isReady: afterEnd(14)) { _ in }
+            ]
+        case "m4":
+            // Three balances, each flown hands-off: the nose-heavy start
+            // (steady, short), the best spot (long), and too far back (it
+            // pitches up, stalls and tumbles). The replay of the last one
+            // stops where the balance point has moved behind the neutral
+            // point's safe margin.
+            let result = { (d: DemoDirector) -> Void in
+                guard let m = d.model else { return }
+                NSLog("FLDemo balance %.3f m, flew %.0f m, %d stars", m.ballast, m.lastDistance, m.lastStars)
             }
             let balance = { (cg: Double) in { (d: DemoDirector) -> Void in d.model?.ballast = cg } }
             return [
-                Step(name: "", isReady: wait(1.5), action: guess(300)),
                 Step(name: "hangar: nose-heavy, steady", isReady: wait(1.5)) { _ in },
                 Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, nose-heavy", isReady: afterEnd(2.5), action: result),
                 Step(name: "", isReady: afterEnd(20)) { $0.model?.plan() },
                 Step(name: "", isReady: wait(1.5), action: balance(Catalog.ballastSweetSpot)),
-                Step(name: "", isReady: wait(1), action: guess(370)),
                 Step(name: "hangar: best balance", isReady: wait(1.5)) { _ in },
                 Step(name: "", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, best balance", isReady: afterEnd(2.5), action: result),
@@ -218,7 +237,6 @@ final class DemoDirector {
             // Purple with a few stick moves, racing both. Purple's end card
             // is the end of round 1, with a winner.
             let flown = { (t: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.simTime ?? 0) >= t } }
-            let guess = { (metres: Double) in { (d: DemoDirector) -> Void in d.model?.scene.setGuess(metres: metres) } }
             let standings = { (d: DemoDirector) -> Void in
                 guard let m = d.model else { return }
                 for p in m.match.players {
@@ -226,10 +244,9 @@ final class DemoDirector {
                 }
                 NSLog("FLDemo leaders %@", m.match.leaders.map { m.colourName(of: $0) }.joined(separator: ", ") as NSString)
             }
-            let nextTurn = { (cg: Double, metres: Double) in { (d: DemoDirector) -> Void in
+            let nextTurn = { (cg: Double) in { (d: DemoDirector) -> Void in
                 d.model?.plan()
                 d.model?.ballast = cg
-                guess(metres)(d)
             } }
             return [
                 Step(name: "", isReady: wait(1.5)) { d in
@@ -237,19 +254,21 @@ final class DemoDirector {
                     d.model?.showingPlayers = true
                 },
                 Step(name: "players: three picked", isReady: wait(1.5)) { _ in },
-                Step(name: "", isReady: waitForShot(4)) { d in
-                    d.model?.showingPlayers = false
-                    guess(370)(d)
-                },
+                Step(name: "", isReady: waitForShot(4)) { $0.model?.showingPlayers = false },
                 Step(name: "plan: Blue's turn", isReady: wait(1.5)) { _ in },
                 Step(name: "Blue throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, Blue", isReady: afterEnd(2.5), action: standings),
-                Step(name: "", isReady: afterEnd(16), action: nextTurn(GameModel.startingBallast, 300)),
+                Step(name: "", isReady: afterEnd(16), action: nextTurn(GameModel.startingBallast)),
                 Step(name: "plan: Green's turn, Blue's ghost", isReady: wait(1.5)) { _ in },
                 Step(name: "Green throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "flying with Blue's ghost", isReady: flown(10)) { $0.model?.scene.demoHold = 12 },
                 Step(name: "end card, Green", isReady: afterEnd(2.5), action: standings),
-                Step(name: "", isReady: afterEnd(16), action: nextTurn(Catalog.ballastSweetSpot, 340)),
+                Step(name: "", isReady: afterEnd(16)) { d in
+                    // Purple has a plane of their own: big wings, in purple.
+                    nextTurn(Catalog.ballastSweetSpot)(d)
+                    d.model?.plane = Plane(name: "Purple Jet", build: PlaneBuild(wing: .large),
+                                           bodyPaint: .purple, wingPaint: .white)
+                },
                 Step(name: "plan: Purple's turn, two ghosts", isReady: wait(1.5)) { _ in },
                 Step(name: "Purple throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: gentle) },
                 Step(name: "flying with two ghosts", isReady: flown(14)) { $0.model?.scene.demoHold = 12 },

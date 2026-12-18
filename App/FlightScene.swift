@@ -6,17 +6,19 @@ import FlightCore
 /// clock and draws the glider in side view with the world scrolling past.
 @MainActor
 final class FlightScene: SKScene {
-    static let launchAltitude = 30.0     // m, top of the cliff
-    static let launchSpeed = 11.0        // m/s, a firm level throw
+    static let launchAltitude = Catalog.launchAltitude   // m, top of the cliff
+    static let launchSpeed = Catalog.launchSpeed         // m/s, a firm level throw
     static let fixedStep = 1.0 / 120.0   // s
     static let maxFlightTime = 180.0     // s
 
     weak var model: GameModel?
 
     // Simulation
-    /// Rebuilt when he slides the ballast (M4); fixed for the length of a
-    /// flight and its replay.
-    private(set) var airframe = Catalog.referenceGlider(centreOfGravityX: GameModel.startingBallast)
+    /// Rebuilt when he changes a part or slides the ballast; fixed for the
+    /// length of a flight and its replay.
+    private(set) var plane = Plane.starter
+    private(set) var ballast = GameModel.startingBallast
+    private(set) var airframe = Catalog.airframe(for: .reference, ballast: GameModel.startingBallast)
     private(set) lazy var simulator = Simulator(airframe: airframe)
     private(set) var state = FlightState.launched(
         from: 0, FlightScene.launchAltitude, speed: FlightScene.launchSpeed, angle: 0)
@@ -51,7 +53,7 @@ final class FlightScene: SKScene {
     /// off the grass without looking at a meter.
     private let shadow = SKShapeNode(ellipseOf: CGSize(width: Units.points(1.1), height: Units.points(0.16)))
     private var trailPoints: [CGPoint] = []
-    private lazy var aircraft = AircraftNode(airframe: airframe)
+    private lazy var aircraft = AircraftNode(airframe: airframe, plane: plane, ballast: ballast)
     private lazy var replayOverlay = ReplayOverlayNode(airframe: airframe)
     private let flightPath = SKNode()
     private var isSetUp = false
@@ -85,14 +87,13 @@ final class FlightScene: SKScene {
     private var pendingStart = false
     static let launchZoomDuration = 0.7
 
-    // Planning (M3): the whole course in view, true scale, and his guess
-    // of where it'll land, placed with one tap.
+    // Planning: the whole course in view, true scale, with the star flags
+    // standing on it and his last flight drawn faintly.
     /// What the planning view shows, in metres: from just behind the cliff to
-    /// past the longest hands-off glide (378 m), up to above the cliff top.
+    /// past the last star flag (1400 ft), up to above the cliff top.
     static let planMinX = -12.0
-    static let planMaxX = 420.0
+    static let planMaxX = 470.0
     static let planMaxY = 42.0
-    /// Points kept clear under the planning view for the Throw button.
     /// Screen points under the ground line kept for the hangar panel and
     /// the Throw button; ContentView reports their height.
     var planBottomReserve: CGFloat {
@@ -101,16 +102,16 @@ final class FlightScene: SKScene {
     }
     /// The hangar panel and Throw button, in view coordinates.
     var planningPanelFrame: CGRect?
-    static let guessColour = SKColor(red: 1.0, green: 0.55, blue: 0.10, alpha: 1)
+    static let launchColour = SKColor(red: 1.0, green: 0.55, blue: 0.10, alpha: 1)
     private let planNode = SKNode()
     private let startMarker = SKShapeNode(circleOfRadius: 10)
     /// A red pole every 100 ft, with its distance on it where there's room.
     private var rulerPoles: [RulerPole] = []
     private var rulerZoom: CGFloat = 0
     private let ghostLine = SKShapeNode()
-    /// His guess, on the ground: on the planning screen, in flight and in the
-    /// replay, so he can see it coming.
-    private let guessFlag = GuessFlagNode()
+    /// The star flags, on the ground: on the planning screen, in flight and
+    /// in the replay, so he can see the next one coming.
+    private var starFlags: [StarFlagNode] = []
     private var drawnPlanZoom: CGFloat = 0
 
     // Ghosts: other players' best flights (or his own, alone), flown
@@ -122,35 +123,12 @@ final class FlightScene: SKScene {
     /// down, so a ghost that's still in the air finishes its flight.
     private(set) var ghostClock = 0.0
 
-    // The guess is a tap, and on a phone the whole course is a thin strip,
-    // so the camera zooms in round his finger while it's down: the poles get
-    // big and the flag follows his finger, to the foot. Lifting the finger
-    // sets the guess and zooms back out.
-    /// 0 is the whole course, 1 all the way in.
-    private var magnify: CGFloat = 0
-    private var magnifyTarget: CGFloat = 0
-    /// Where the finger went down, across the screen, and the scene point
-    /// that was under it in the whole-course view: the zoom is about there.
-    private var magnifyAnchorX: CGFloat = 0
-    private var magnifyFocus: CGFloat = 0
-    /// Where the finger is now, across the screen, while it's down.
-    private var placingFingerX: CGFloat?
-    static let magnifyTime = 0.12
-    /// How far in the zoom goes: in to about 30 cm a point, so a finger can
-    /// pick the spot to a foot, but at least 1.5 times and at most 4.
-    var planningMagnification: CGFloat {
-        min(4, max(1.5, planningZoom / Units.pointsPerMetre / 0.3))
-    }
     var isPlanning: Bool { model?.phase == .ready }
     private var zoomAtImpact: CGFloat = 1
     private var frameDT = 0.0
 
     // Stall speed of the wing, for the speed meter's warning band.
-    private lazy var stallSpeed: Double = {
-        guard let wing = airframe.panels.first(where: { $0.role == .wing }) else { return 0 }
-        let clMax = wing.liftSlope * wing.stallAngle
-        return (2 * airframe.wingLoading / (Physics.airDensity * clMax)).squareRoot()
-    }()
+    private var stallSpeed: Double { airframe.stallSpeed }
 
     // Screen layout. The scene draws under the camera cutout and the home
     // indicator; the meters stay inside the safe area and out from under the
@@ -229,8 +207,8 @@ final class FlightScene: SKScene {
         ghostLine.lineCap = .round
         ghostLine.zPosition = 6
         planNode.addChild(ghostLine)
-        startMarker.fillColor = Self.guessColour.withAlphaComponent(0.35)
-        startMarker.strokeColor = Self.guessColour
+        startMarker.fillColor = Self.launchColour.withAlphaComponent(0.35)
+        startMarker.strokeColor = Self.launchColour
         startMarker.position = Units.point(x: 0, y: Self.launchAltitude)
         startMarker.zPosition = 9
         planNode.addChild(startMarker)
@@ -246,9 +224,13 @@ final class FlightScene: SKScene {
         planNode.isHidden = true
         addChild(planNode)
 
-        guessFlag.zPosition = 18
-        guessFlag.isHidden = true
-        addChild(guessFlag)
+        for (i, metres) in StarFlags.metres.enumerated() {
+            let flag = StarFlagNode(feet: Int(StarFlags.feet[i]))
+            flag.position = Units.point(x: metres, y: 0)
+            flag.zPosition = 18
+            addChild(flag)
+            starFlags.append(flag)
+        }
 
         flightPath.zPosition = 6
         flightPath.isHidden = true
@@ -334,8 +316,8 @@ final class FlightScene: SKScene {
 
     // MARK: - Planning
 
-    /// The planning screen: whole course in view, his last flight and guess
-    /// drawn on it, ready for a new guess or a throw.
+    /// The planning screen: whole course in view, his last flight and the
+    /// star flags drawn on it, ready for the hangar or a throw.
     func enterPlanning() {
         exitReplay()
         isRunning = false
@@ -345,23 +327,22 @@ final class FlightScene: SKScene {
         trail.path = nil
         drawnPlanZoom = 0
         rulerZoom = 0
-        magnify = 0
-        magnifyTarget = 0
-        placingFingerX = nil
         planNode.isHidden = false
         hud.isHidden = true
         scenery.showsPostLabels = false
     }
 
-    /// Moves the centre of gravity, on the planning screen only: rebuilds the
-    /// airframe, the simulator and the drawings that are built from it.
-    func setBallast(centreOfGravityX cg: Double) {
-        guard !isRunning, !isReplaying, cg != airframe.centreOfGravityX else { return }
-        airframe = Catalog.referenceGlider(centreOfGravityX: cg)
+    /// Sets the plane and the ballast, on the planning screen only: rebuilds
+    /// the airframe, the simulator and the drawings that are built from it.
+    func setPlane(_ plane: Plane, ballast: Double) {
+        guard !isRunning, !isReplaying, plane != self.plane || ballast != self.ballast else { return }
+        self.plane = plane
+        self.ballast = ballast
+        airframe = Catalog.airframe(for: plane.build, ballast: ballast)
         simulator = Simulator(airframe: airframe)
         guard isSetUp else { return }
         let oldAircraft = aircraft
-        aircraft = AircraftNode(airframe: airframe)
+        aircraft = AircraftNode(airframe: airframe, plane: plane, ballast: ballast)
         aircraft.zPosition = oldAircraft.zPosition
         aircraft.position = oldAircraft.position
         aircraft.zRotation = oldAircraft.zRotation
@@ -373,12 +354,10 @@ final class FlightScene: SKScene {
         replayOverlay.isHidden = true
         oldOverlay.parent?.addChild(replayOverlay)
         oldOverlay.removeFromParent()
+        hud.configure(maxAltitude: Self.launchAltitude + 8, maxSpeed: 22, stallSpeed: stallSpeed)
     }
 
     private func leavePlanning() {
-        placingFingerX = nil
-        magnify = 0
-        magnifyTarget = 0
         planNode.isHidden = true
         hud.isHidden = false
         scenery.showsPostLabels = true
@@ -393,54 +372,37 @@ final class FlightScene: SKScene {
     }
 
     private func placePlanningCamera() {
-        let base = planningZoom
-        if magnify != magnifyTarget {
-            magnify += (magnifyTarget - magnify) * CGFloat(min(1, frameDT / Self.magnifyTime))
-            if abs(magnifyTarget - magnify) < 0.003 { magnify = magnifyTarget }
-        }
-        let zoom = base + (base / planningMagnification - base) * magnify
+        let zoom = planningZoom
         cameraNode.setScale(zoom)
-        // Ground line just above the reserve for the Throw button, at every
-        // zoom, so zooming in only spreads the ground out sideways.
+        // Ground line just above the reserve for the Throw button.
         let groundFromBottom = safeInsets.bottom + planBottomReserve
         let midX = (Self.planMinX + Self.planMaxX) / 2
-        let wholeX = Units.points(midX) - (safeInsets.left - safeInsets.right) / 2 * base
-        // Zoomed about where the finger went down: that spot stays put.
-        let x = magnify > 0 ? magnifyFocus - (magnifyAnchorX - size.width / 2) * zoom : wholeX
+        let x = Units.points(midX) - (safeInsets.left - safeInsets.right) / 2 * zoom
         cameraNode.position = CGPoint(x: x, y: (size.height / 2 - groundFromBottom) * zoom)
         if zoom != drawnPlanZoom { redrawPlanning(zoom: zoom) }
         let halfWidth = Units.metres(size.width * 0.5 * zoom)
         let cx = Units.metres(cameraNode.position.x)
         scenery.update(visibleFrom: cx - halfWidth, to: cx + halfWidth)
 
-        if let finger = placingFingerX {
-            let distance = Units.metres(x + (finger - size.width / 2) * zoom)
-            showGuessFlag(LandingGuess(distance: distance, within: Self.guessRange))
-        } else {
-            showGuessFlag(model?.guess)
-        }
-        // A pole's tag right by the flag would sit under the flag's own.
-        let flagX: CGFloat? = guessFlag.isHidden ? nil : guessFlag.position.x
-        let pinTags = layoutPinTags(zoom: zoom, flagX: flagX)
+        showStarFlags(reachedBy: nil)
+        // A pole's tag right by a flag would sit under the flag's own.
+        let flagXs = starFlags.map(\.position.x)
+        let pinTags = layoutPinTags(zoom: zoom, flagXs: flagXs)
         for pole in rulerPoles {
-            let nearFlag = flagX.map { abs(pole.position.x - $0) / zoom < 48 } ?? false
+            let nearFlag = flagXs.contains { abs(pole.position.x - $0) / zoom < 48 }
             let nearPin = pinTags.contains { abs(pole.position.x - $0) / zoom < 52 }
             pole.crowded = nearFlag || nearPin
         }
     }
 
-    /// Where on the ground he can put his guess, in metres.
-    static let guessRange = 0.0 ... FlightScene.planMaxX
-
-    private func showGuessFlag(_ guess: LandingGuess?) {
-        guard let guess else {
-            guessFlag.isHidden = true
-            return
+    /// The flags stay the same size on screen; the ones he has flown past
+    /// light up.
+    private func showStarFlags(reachedBy distance: Double?) {
+        let scale = cameraNode.xScale
+        for (i, flag) in starFlags.enumerated() {
+            flag.setScale(scale)
+            flag.reached = distance.map { $0 >= StarFlags.metres[i] } ?? false
         }
-        guessFlag.isHidden = false
-        guessFlag.position = Units.point(x: guess.distance, y: 0)
-        guessFlag.setScale(cameraNode.xScale)
-        guessFlag.text = FeetText.feet(guess.distance, step: LandingGuess.snapFeet)
     }
 
     /// Line widths and markers are sized in screen points, so they are
@@ -604,7 +566,7 @@ final class FlightScene: SKScene {
     /// Planning view: the ghosts' distance tags go up a level where they
     /// would overlap each other or his flag's tag, and a ruler pole's tag
     /// gives way to a ghost's beside it. Screen points throughout.
-    private func layoutPinTags(zoom: CGFloat, flagX: CGFloat?) -> [CGFloat] {
+    private func layoutPinTags(zoom: CGFloat, flagXs: [CGFloat]) -> [CGFloat] {
         // Taken stretches across the screen at each level.
         var taken: [[ClosedRange<CGFloat>]] = []
         func occupy(_ level: Int, _ span: ClosedRange<CGFloat>) {
@@ -614,8 +576,8 @@ final class FlightScene: SKScene {
         func free(_ level: Int, _ span: ClosedRange<CGFloat>) -> Bool {
             level >= taken.count || !taken[level].contains { $0.overlaps(span) }
         }
-        if let flagX {
-            // The flag's tag sits about as high as levels 0 and 1.
+        for flagX in flagXs {
+            // A flag's tag sits about as high as levels 0 and 1.
             let x = flagX / zoom
             occupy(0, (x - 45) ... (x + 45))
             occupy(1, (x - 45) ... (x + 45))
@@ -646,6 +608,10 @@ final class FlightScene: SKScene {
             let target = PitchControl.elevator(forStick: stick)
             elevator += (target - elevator) * min(1, Self.fixedStep / PitchControl.servoTimeConstant)
 
+            // The propeller runs for a short burst after the throw.
+            if airframe.thrust > 0 {
+                simulator.airframe.thrust = simTime < Catalog.motorSeconds ? airframe.thrust : 0
+            }
             let frame = simulator.step(state, dt: Self.fixedStep, elevator: elevator)
             simTime += Self.fixedStep
             stepCount += 1
@@ -667,7 +633,7 @@ final class FlightScene: SKScene {
         var pitch = state.pitch.truncatingRemainder(dividingBy: 2 * .pi)
         if pitch > .pi { pitch -= 2 * .pi }
         if pitch < -.pi { pitch += 2 * .pi }
-        let gentle = sink < 2.5 && abs(pitch) < 20 * .pi / 180 && state.speed < 16
+        let gentle = Touchdown.isGentle(sinkRate: sink, pitch: pitch, speed: state.speed)
         if !gentle {
             aircraft.runCrashPuff()
             if sink >= DebrisNode.breakupSinkRate { breakUp() }
@@ -718,6 +684,9 @@ final class FlightScene: SKScene {
         aircraft.position = position
         aircraft.zRotation = CGFloat(shownState.pitch)
         aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
+        let shownTime = replayed?.time ?? simTime
+        aircraft.spinPropeller(running: (isRunning || isReplaying) && shownTime < Catalog.motorSeconds,
+                               time: shownTime)
 
         // After a breakup, show the pieces instead of the glider. In the
         // replay they follow the scrubber: whole before the impact, flying
@@ -750,7 +719,7 @@ final class FlightScene: SKScene {
         } else {
             updateScenery()
         }
-        showGuessFlag(model?.guess)
+        showStarFlags(reachedBy: shownState.x)
         showGhosts(planning: false)
         // The feet readout: hidden under the end card, which shows the
         // numbers, and in the replay where it would sit on the angle wedge.
@@ -872,71 +841,28 @@ final class FlightScene: SKScene {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first, let view else { return }
-        if isPlanning && !planNode.isHidden {
-            // Anywhere on the screen picks the distance below the finger;
-            // how high up he touches doesn't matter. Zoom in round it.
-            // Anchored where the camera is now, even partway through
-            // zooming back out from the last tap, so nothing jumps.
-            let x = touch.location(in: view).x
-            magnifyAnchorX = x
-            magnifyFocus = cameraNode.position.x + (x - size.width / 2) * cameraNode.xScale
-            placingFingerX = x
-            magnifyTarget = 1
-            return
-        }
-        guard !isReplaying else { return }
+        // On the planning screen the hangar does the work; the scene only
+        // takes the stick in flight.
+        guard !isReplaying, !isPlanning || planNode.isHidden else { return }
         touchStartY = touch.location(in: view).y
         touchStick = 0
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if isPlanning, placingFingerX != nil, let touch = touches.first, let view {
-            placingFingerX = touch.location(in: view).x
-            return
-        }
         guard let touch = touches.first, let view, let start = touchStartY else { return }
         // UIKit y grows downward; dragging up is pulling back.
         touchStick = PitchControl.stick(forDrag: Double(start - touch.location(in: view).y))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishGuess()
         touchStartY = nil
         touchStick = 0
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishGuess()
         touchStartY = nil
         touchStick = 0
     }
-
-    /// Finger lifted: wherever the flag is now is his guess. Zoom back out.
-    private func finishGuess() {
-        guard let finger = placingFingerX else { return }
-        placingFingerX = nil
-        magnifyTarget = 0
-        let distance = Units.metres(cameraNode.position.x + (finger - size.width / 2) * cameraNode.xScale)
-        model?.guess = LandingGuess(distance: distance, within: Self.guessRange)
-    }
-
-    /// For CI: puts a guess in as if he had tapped there.
-    func setGuess(metres: Double) {
-        model?.guess = LandingGuess(distance: metres, within: Self.guessRange)
-    }
-
-    /// For CI: a finger held down over `metres` on the planning screen, to
-    /// show the zoom; `demoLiftFinger` lets go.
-    func demoHoldFinger(atMetres metres: Double) {
-        guard isPlanning else { return }
-        let x = (Units.points(metres) - cameraNode.position.x) / cameraNode.xScale + size.width / 2
-        magnifyAnchorX = x
-        magnifyFocus = Units.points(metres)
-        placingFingerX = x
-        magnifyTarget = 1
-    }
-
-    func demoLiftFinger() { finishGuess() }
 
     // MARK: - Replay
 

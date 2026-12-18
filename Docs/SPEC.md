@@ -22,46 +22,34 @@ is how these games fail.
 
 ## The loop
 
-**Hangar → Predict → Fly → Replay**
+**Hangar → Fly → Replay**
 
-1. **Hangar.** Pick parts, place them, slide the ballast. Live readouts update
-   as he builds: a stability bar, a weight indicator, a balance-point marker
-   shown on a seesaw. Nothing is blocked — he can build something that cannot
-   possibly fly and the game will let him launch it.
-2. **Predict.** Before launch he taps the spot on the ground where he thinks
-   it will land; a red pole every 100 ft gives him something to read it
-   against. This step is not optional and it is not skippable.
-3. **Fly.** Side view, aircraft roughly centred, world scrolling past. One
-   control: pitch, as a vertical drag or a two-button pair. Flight lasts
-   15–40 seconds.
-4. **Replay.** The flight replays at quarter speed with force vectors drawn —
+1. **Hangar.** Pick parts, paint and a name, slide the ballast. Live readouts
+   update as he builds: a balance track coloured by what the plane does
+   hands-off at each setting, and the balance point shown on a seesaw.
+   Nothing is blocked — he can build something that cannot possibly fly and
+   the game will let him launch it.
+2. **Fly.** Side view, aircraft roughly centred, world scrolling past. One
+   control: pitch, as a vertical drag or a two-button pair. Three gold star
+   flags stand on the course at 600, 1,000 and 1,400 ft; each one he flies
+   past is a star. Flight lasts 15–40 seconds.
+3. **Replay.** The flight replays at quarter speed with force vectors drawn —
    lift and drag arrows on each surface, the velocity vector, the angle of
-   attack as a literal angle between two lines. His guess stands on the
-   ground as a flag, so he sees the glider reach it or fall short. He can
-   scrub it.
+   attack as a literal angle between two lines. He can scrub it.
 
 The replay is where the learning happens. The flight is just the thing that
 generates something to look at.
 
-## The prediction mechanic
+## Stars, and the prediction step that was dropped
 
-This is the single most important design decision in the game and the thing
-most educational games omit.
-
-Feedback alone does not teach. Prediction followed by feedback does — the
-learner has to commit to a belief before reality corrects it, or the correction
-has nothing to attach to. So: tap where it'll land, then watch.
-
-It began as a line drawn along the whole flight. On a phone held upright the
-course is a thin strip along the bottom of the screen and drawing on it is
-fiddly, so it became one tap on the landing spot, with the camera zooming in
-round his finger while it's down. The landing spot is where the line was
-scored hardest anyway.
-
-Score the *gap* between prediction and reality, not just distance flown. A child
-who predicts a bad flight accurately has understood something, and the game
-should say so. Over a few sessions the gap shrinking is the actual measure of
-whether this worked.
+The first versions asked him to tap where it would land before every launch,
+on the theory that a prediction gives feedback something to attach to. After
+the playtests the owner dropped it (Dec 18): he flies it himself, so where it
+lands is a matter of how he flies, not a belief about the aircraft, and the
+step added little. Stars now come from distance: fly past a flag, light it.
+The hangar's balance track does the predicting instead — it shows ahead of
+time what the plane will do with nobody flying it, and the flight shows
+whether that was right.
 
 ## Progression
 
@@ -100,8 +88,8 @@ courses that demand different compromises.
   bar. An optional detail panel can show figures for a child who wants them —
   and he might — but the primary readout is always graphical. Distance and
   altitude are the exception: they are shown in feet beside the meters, the
-  poles carry their distance in feet, and the end card says how far it flew,
-  his best, and how far off his guess was. Feet because that's what he
+  poles and star flags carry their distance in feet, and the end card says
+  how far it flew, his best, and how far to the next star. Feet because that's what he
   measures things in; the model stays in metres underneath.
 - **Nothing is blocked.** He can build a tailless nose-heavy brick and launch
   it. The game's job is to make the failure legible, not to prevent it.
@@ -123,7 +111,7 @@ In rough priority order:
 3. Lift and drag arrows per surface, scaled to force.
 4. CG marker and neutral-point marker on the same axis, so the relationship
    between them is spatial rather than numerical.
-5. His guess, as a flag on the ground, against where it actually came down.
+5. The star flags on the ground, lit for the ones he reached.
 
 ## Players and ghosts
 
@@ -141,7 +129,8 @@ turn it is.
   crown on whoever is farthest, and after the last player in a round, a
   trophy line: "Green wins round 2!". A new player count starts a new game;
   Start over keeps the colours and clears the scores.
-- Each player keeps their own guess and ballast between turns.
+- Each player keeps their own plane (parts, paint, name) and ballast between
+  turns.
 - Ghosts are hidden in the replay, which is for his own flight.
 
 ## Explicitly out of scope

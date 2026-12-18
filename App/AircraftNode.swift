@@ -6,10 +6,14 @@ import FlightCore
 /// origin is the centre of gravity; its zRotation is the pitch angle.
 @MainActor
 final class AircraftNode: SKNode {
-    static let wingColour = SKColor(red: 1.00, green: 0.84, blue: 0.22, alpha: 1)
     static let outline = SKColor(white: 0.18, alpha: 1)
 
     private let airframe: Airframe
+    private let plane: Plane
+    /// The ballast slider's value, which sets where the lead block sits.
+    private let ballast: Double
+    private var wingColour: SKColor { plane.wingPaint.skColour }
+    private var bodyColour: SKColor { plane.bodyPaint.skColour }
     /// Rotating part of each control surface, keyed by panel id.
     private var controlSurfaces: [String: (node: SKNode, incidence: Double)] = [:]
     /// Lifting-surface shapes, keyed by panel id, for colouring.
@@ -20,8 +24,10 @@ final class AircraftNode: SKNode {
     private var wingShape: (node: SKNode, panel: Panel)?
     private var tailGroup: (node: SKNode, panel: Panel)?
 
-    init(airframe: Airframe) {
+    init(airframe: Airframe, plane: Plane, ballast: Double) {
         self.airframe = airframe
+        self.plane = plane
+        self.ballast = ballast
         super.init()
         build()
     }
@@ -36,9 +42,9 @@ final class AircraftNode: SKNode {
     }
 
     private func build() {
-        // The ballast: a lead block in the fuselage, drawn where it would
-        // have to be to put the centre of gravity where it is.
-        let leadX = Ballast.weightX(forCentreOfGravity: airframe.centreOfGravityX)
+        // The ballast: a lead block in the fuselage, drawn where the slider
+        // puts it.
+        let leadX = Ballast.weightX(forCentreOfGravity: ballast)
         let lead = SKShapeNode(rectOf: CGSize(width: Units.points(0.07), height: Units.points(0.035)),
                                cornerRadius: Units.points(0.006))
         lead.fillColor = SKColor(white: 0.32, alpha: 1)
@@ -55,7 +61,7 @@ final class AircraftNode: SKNode {
             case .body:
                 addFuselage(panel, boomEnd: tail.map { $0.x - 0.75 * $0.chord })
             case .wing:
-                let shape = airfoil(panel, thickness: 0.13, camber: 0.03, fill: Self.wingColour)
+                let shape = airfoil(panel, thickness: 0.13, camber: 0.03, fill: wingColour)
                 shape.zPosition = 3
                 addChild(shape)
                 surfaceShapes[panel.id] = shape
@@ -66,7 +72,7 @@ final class AircraftNode: SKNode {
                 group.zPosition = 2
                 addChild(group)
                 if panel.role == .tail { group.addChild(fin(chord: panel.chord)) }
-                let stabiliser = airfoil(panel, thickness: 0.10, camber: 0, fill: Self.wingColour, atOrigin: true)
+                let stabiliser = airfoil(panel, thickness: 0.10, camber: 0, fill: wingColour, atOrigin: true)
                 stabiliser.zPosition = 1
                 group.addChild(stabiliser)
                 controlSurfaces[panel.id] = (node: stabiliser as SKNode, incidence: panel.incidence)
@@ -122,7 +128,7 @@ final class AircraftNode: SKNode {
         path.addQuadCurve(to: local(front, -0.004), control: local(front - 0.01, -0.040))
         path.closeSubpath()
         let body = SKShapeNode(path: path)
-        body.fillColor = SKColor(red: 0.20, green: 0.45, blue: 0.85, alpha: 1)
+        body.fillColor = bodyColour
         body.strokeColor = Self.outline
         body.lineWidth = 1
         body.zPosition = 1
@@ -138,6 +144,55 @@ final class AircraftNode: SKNode {
         canopy.zPosition = 0.5
         addChild(canopy)
         fuselageParts.append(canopy)
+        addNoseFitting(at: front)
+    }
+
+    /// A lead cone on the nose, or a propeller.
+    private func addNoseFitting(at front: Double) {
+        switch plane.build.nose {
+        case .plain:
+            return
+        case .weight:
+            let path = CGMutablePath()
+            path.move(to: local(front - 0.05, 0.030))
+            path.addQuadCurve(to: local(front + 0.035, 0.0), control: local(front + 0.03, 0.028))
+            path.addQuadCurve(to: local(front - 0.05, -0.030), control: local(front + 0.03, -0.028))
+            path.closeSubpath()
+            let cone = SKShapeNode(path: path)
+            cone.fillColor = SKColor(white: 0.30, alpha: 1)
+            cone.strokeColor = Self.outline
+            cone.lineWidth = 1
+            cone.zPosition = 1.5
+            addChild(cone)
+            fuselageParts.append(cone)
+        case .propeller:
+            let spinner = SKShapeNode(ellipseOf: CGSize(width: Units.points(0.05), height: Units.points(0.036)))
+            spinner.position = local(front + 0.012, 0)
+            spinner.fillColor = SKColor(white: 0.85, alpha: 1)
+            spinner.strokeColor = Self.outline
+            spinner.lineWidth = 1
+            spinner.zPosition = 2
+            addChild(spinner)
+            fuselageParts.append(spinner)
+            let blade = SKShapeNode(rectOf: CGSize(width: Units.points(0.014), height: Units.points(0.22)),
+                                    cornerRadius: Units.points(0.006))
+            blade.position = local(front + 0.03, 0)
+            blade.fillColor = SKColor(white: 0.22, alpha: 1)
+            blade.strokeColor = .clear
+            blade.zPosition = 2.5
+            addChild(blade)
+            fuselageParts.append(blade)
+            propellerBlade = blade
+        }
+    }
+
+    private var propellerBlade: SKShapeNode?
+
+    /// Spins the propeller while the motor runs: the blade's side view
+    /// shrinks and grows as it turns.
+    func spinPropeller(running: Bool, time: Double) {
+        guard let blade = propellerBlade else { return }
+        blade.yScale = running ? CGFloat(0.25 + 0.75 * abs(cos(time * 40))) : 1
     }
 
     private func fin(chord: Double) -> SKShapeNode {
@@ -149,7 +204,7 @@ final class AircraftNode: SKNode {
         path.addLine(to: p(-0.125, 0.010))
         path.closeSubpath()
         let fin = SKShapeNode(path: path)
-        fin.fillColor = SKColor(red: 0.20, green: 0.45, blue: 0.85, alpha: 1)
+        fin.fillColor = bodyColour
         fin.strokeColor = Self.outline
         fin.lineWidth = 1
         fin.zPosition = 0
@@ -164,7 +219,7 @@ final class AircraftNode: SKNode {
         }
         for (id, shape) in surfaceShapes {
             let severity = diagnostics?.first { $0.panelID == id }?.stallSeverity ?? 0
-            shape.fillColor = Self.wingColour.mixed(with: ReplayOverlayNode.stallRed, amount: severity)
+            shape.fillColor = wingColour.mixed(with: ReplayOverlayNode.stallRed, amount: severity)
         }
     }
 
@@ -241,11 +296,10 @@ final class AircraftNode: SKNode {
         }
 
         // Splinters off the wing and the nose.
-        let blue = SKColor(red: 0.20, green: 0.45, blue: 0.85, alpha: 1)
         let splinters: [(colour: SKColor, x: Double, kickX: Double, kickY: Double, spin: Double)] = [
-            (Self.wingColour, 0.00, -0.25, 0.35, 15),
-            (Self.wingColour, -0.10, 0.15, 0.40, -15),
-            (blue, 0.25, 0.05, 0.45, 10)
+            (wingColour, 0.00, -0.25, 0.35, 15),
+            (wingColour, -0.10, 0.15, 0.40, -15),
+            (bodyColour, 0.25, 0.05, 0.45, 10)
         ]
         for (colour, x, kickX, kickY, spin) in splinters {
             let shard = SKShapeNode(rectOf: CGSize(width: Units.points(0.07), height: Units.points(0.018)),
@@ -260,6 +314,13 @@ final class AircraftNode: SKNode {
                                kickX: kickX, kickY: kickY, spin: spin))
         }
         return parts
+    }
+}
+
+extension Plane.Paint {
+    var skColour: SKColor {
+        let c = rgb
+        return SKColor(red: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
 }
 

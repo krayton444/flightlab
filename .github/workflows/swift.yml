@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to the same branch or pull request cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   linux:
     name: Linux (Swift 6.0)
@@ -85,8 +90,8 @@ jobs:
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" alt 125 artifacts "${{ matrix.orientation }}"
       - name: Scripted stall and replay (M2)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 110 artifacts "${{ matrix.orientation }}"
-      - name: Scripted landing guesses and their scores (M3)
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m3 260 artifacts "${{ matrix.orientation }}"
+      - name: Scripted parts picker, three planes flown (customizing)
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m3 340 artifacts "${{ matrix.orientation }}"
       - name: Scripted ballast, three balances (M4)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m4 240 artifacts "${{ matrix.orientation }}"
       - name: Scripted three players racing ghosts
