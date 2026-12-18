@@ -27,6 +27,11 @@ enum FeetText {
     /// "1,240 ft", rounded to `step` feet.
     static func feet(_ metres: Double, step: Double = 1) -> String {
         let feet = (Feet.fromMetres(metres) / step).rounded() * step
-        return "\(Int(feet).formatted()) ft"
+        return label(feet: Int(feet))
+    }
+
+    /// "1,200 ft", for a number that is already in whole feet.
+    static func label(feet: Int) -> String {
+        "\(feet.formatted()) ft"
     }
 }

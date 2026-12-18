@@ -40,7 +40,7 @@ final class GameModel {
     /// His longest flight so far, in metres, kept on the device between
     /// launches. Scripted CI runs keep their own and don't touch it.
     private(set) var bestDistance: Double?
-    /// The last flight beat the one before it.
+    /// The last flight went further than any before it.
     private(set) var lastWasBest = false
     private static let bestKey = "FLBestDistance"
 

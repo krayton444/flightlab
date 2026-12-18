@@ -112,7 +112,8 @@ final class HUDNode: SKNode {
         let gap = (leftSpan.upperBound + 12) ... (rightSpan.lowerBound - 12)
         let wide = DistanceReadout.wideSize
         let readoutFrame: CGRect
-        if gap.upperBound - gap.lowerBound >= wide.width {
+        readoutStacked = gap.upperBound - gap.lowerBound < wide.width
+        if !readoutStacked {
             readout.layout(stacked: false)
             readoutFrame = CGRect(x: (gap.lowerBound + gap.upperBound - wide.width) / 2, y: top,
                                   width: wide.width, height: wide.height)
@@ -125,6 +126,17 @@ final class HUDNode: SKNode {
         readoutBlock = readoutFrame
         readout.position = CGPoint(x: readoutFrame.midX - size.width / 2,
                                    y: size.height / 2 - readoutFrame.midY)
+    }
+
+    /// True when the feet readout is stacked under the stick gauge (an
+    /// upright phone), where in the replay it would sit on the glider's
+    /// angle wedge.
+    private(set) var readoutStacked = false
+
+    /// The scene hides the readout under the end card, which has the
+    /// numbers, and in the replay when it's stacked.
+    var showsReadout = true {
+        didSet { readout.isHidden = !showsReadout }
     }
 
     func update(altitude a: Double, distance: Double, speed v: Double, stick: Double) {
@@ -316,11 +328,11 @@ final class DistanceReadout: SKNode {
         let a = Int(Feet.fromMetres(altitude).rounded())
         if d != shownDistance {
             shownDistance = d
-            distanceValue.text = "\(d.formatted()) ft"
+            distanceValue.text = FeetText.label(feet: d)
         }
         if a != shownAltitude {
             shownAltitude = a
-            altitudeValue.text = "\(a.formatted()) ft"
+            altitudeValue.text = FeetText.label(feet: a)
         }
     }
 }

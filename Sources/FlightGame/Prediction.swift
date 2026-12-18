@@ -34,11 +34,14 @@ public struct LandingGuess: Sendable, Equatable {
 
     public let distance: Double
 
-    /// `range` is the stretch of ground he can tap on, in metres.
+    /// `range` is the stretch of ground he can tap on, in metres. The guess
+    /// is always a whole number of 10 ft steps, so at the ends it stops at
+    /// the last step inside the range.
     public init(distance: Double, within range: ClosedRange<Double>) {
-        let clamped = min(max(distance, range.lowerBound), range.upperBound)
-        let feet = (Feet.fromMetres(clamped) / Self.snapFeet).rounded() * Self.snapFeet
-        self.distance = min(max(Feet.toMetres(feet), range.lowerBound), range.upperBound)
+        let lowest = (Feet.fromMetres(range.lowerBound) / Self.snapFeet).rounded(.up)
+        let highest = (Feet.fromMetres(range.upperBound) / Self.snapFeet).rounded(.down)
+        let steps = (Feet.fromMetres(distance) / Self.snapFeet).rounded()
+        self.distance = Feet.toMetres(min(max(steps, lowest), max(lowest, highest)) * Self.snapFeet)
     }
 
     public var feet: Double { Feet.fromMetres(distance) }
@@ -53,7 +56,7 @@ public struct LandingResult: Sendable, Equatable {
     /// 0 to 3.
     public let stars: Int
 
-    /// The miss is judged against how far it flew, so 30 m out on a 370 m
+    /// The miss is judged against how far it flew, so 30 m out on a 375 m
     /// glide counts the same as 8 m out on a 100 m one. Below this distance
     /// the yardstick stops shrinking, so a short crash isn't scored to the
     /// metre.

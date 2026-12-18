@@ -59,7 +59,7 @@ final class RulerPole: SKNode {
         super.init()
         pole.anchorPoint = CGPoint(x: 0.5, y: 0)
         addChild(pole)
-        tag.text = "\(feet.formatted()) ft"
+        tag.text = FeetText.label(feet: feet)
         tag.position = CGPoint(x: 0, y: 34)
         addChild(tag)
     }

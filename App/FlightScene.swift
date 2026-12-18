@@ -323,8 +323,8 @@ final class FlightScene: SKScene {
 
     // MARK: - Planning
 
-    /// The planning screen: whole course in view, his last flight and
-    /// last flight drawn on it, ready for a new line or a throw.
+    /// The planning screen: whole course in view, his last flight and guess
+    /// drawn on it, ready for a new guess or a throw.
     func enterPlanning() {
         exitReplay()
         isRunning = false
@@ -627,9 +627,6 @@ final class FlightScene: SKScene {
         debris.isHidden = !showDebris
         if showDebris { debris.show(at: debrisTime) }
 
-        if let r = replayed {
-            replayOverlay.update(state: r.frame.state, diagnostics: r.frame.diagnostics, elevator: r.elevator)
-        }
         // The force arrows end with the flight; the pieces read better alone.
         replayOverlay.isHidden = !isReplaying || showDebris
 
@@ -653,7 +650,17 @@ final class FlightScene: SKScene {
             updateScenery()
         }
         showGuessFlag(model?.guess)
+        // The feet readout: hidden under the end card, which shows the
+        // numbers, and in the replay where it would sit on the angle wedge.
+        var endCardUp = false
+        if case .ended = model?.phase { endCardUp = true }
+        hud.showsReadout = !(endCardUp || (isReplaying && hud.readoutStacked))
+        // After the camera has moved, so the angle number is kept off the
+        // meters where they are this frame.
         if isReplaying { placeAngleLabelClear() }
+        if let r = replayed {
+            replayOverlay.update(state: r.frame.state, diagnostics: r.frame.diagnostics, elevator: r.elevator)
+        }
 
         updateShadow(x: shownState.x, altitude: max(shownState.y, 0), hidden: showDebris)
         trail.lineWidth = 2 * cameraNode.xScale
@@ -671,7 +678,8 @@ final class FlightScene: SKScene {
     /// Keeps the replay's angle number off the meters and the stick gauge.
     private func placeAngleLabelClear() {
         guard view != nil else { return }
-        let blocks: [CGRect?] = [hud.leftBlock, hud.rightBlock, hud.readoutBlock, legendFrame, replayBarFrame]
+        let blocks: [CGRect?] = [hud.leftBlock, hud.rightBlock, hud.showsReadout ? hud.readoutBlock : nil,
+                                 legendFrame, replayBarFrame]
         replayOverlay.avoid = blocks.compactMap { rect -> CGRect? in
             guard let rect, !rect.isEmpty else { return nil }
             let a = convertPoint(fromView: CGPoint(x: rect.minX, y: rect.minY))
@@ -765,11 +773,11 @@ final class FlightScene: SKScene {
         if isPlanning && !planNode.isHidden {
             // Anywhere on the screen picks the distance below the finger;
             // how high up he touches doesn't matter. Zoom in round it.
+            // Anchored where the camera is now, even partway through
+            // zooming back out from the last tap, so nothing jumps.
             let x = touch.location(in: view).x
-            if magnify == 0 {
-                magnifyAnchorX = x
-                magnifyFocus = cameraNode.position.x + (x - size.width / 2) * cameraNode.xScale
-            }
+            magnifyAnchorX = x
+            magnifyFocus = cameraNode.position.x + (x - size.width / 2) * cameraNode.xScale
             placingFingerX = x
             magnifyTarget = 1
             return

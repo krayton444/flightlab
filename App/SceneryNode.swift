@@ -77,7 +77,7 @@ final class SceneryNode: SKNode {
             node.addChild(post)
             if major && k > 0 {
                 let tag = TagNode(fontSize: 14)
-                tag.text = "\((k * 25).formatted()) ft"
+                tag.text = FeetText.label(feet: k * 25)
                 tag.position = Units.point(x: x, y: 1.6)
                 tag.zPosition = 2.5
                 tag.isHidden = !showsPostLabels
