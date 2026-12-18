@@ -65,6 +65,9 @@ jobs:
         run: xcrun simctl install "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/FlightLab.app
       - name: Scripted flights (M1)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m1 58 artifacts
+      - name: Screenshot previews in the log
+        if: always()
+        run: ci/previews.sh artifacts
       - name: Upload screenshots, recordings and logs
         if: always()
         uses: actions/upload-artifact@v4
