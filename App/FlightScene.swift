@@ -56,9 +56,9 @@ final class FlightScene: SKScene {
     private(set) var brokeUp = false
     /// Seconds since the impact, in the live view.
     private var sinceImpact = 0.0
-    /// How far the replay camera pulls back once the pieces fly, so they all
-    /// stay in view.
-    static let debrisReplayZoom: CGFloat = 0.6
+    /// How far the replay camera pulls back once the pieces fly, as a
+    /// multiple of the replay zoom, so they all stay in view.
+    static let debrisReplayPullBack: CGFloat = 2
     /// In the live view the camera moves in on the wreck, so the pieces are
     /// big enough to see behind the Crashed card.
     static let debrisLiveZoom: CGFloat = 0.6
@@ -69,6 +69,23 @@ final class FlightScene: SKScene {
         let clMax = wing.liftSlope * wing.stallAngle
         return (2 * airframe.wingLoading / (Physics.airDensity * clMax)).squareRoot()
     }()
+
+    // Screen layout. The scene draws under the camera cutout and the home
+    // indicator; the meters stay inside the safe area and out from under the
+    // SwiftUI cards and bars, whose frames ContentView reports here (view
+    // coordinates, origin top left).
+    var safeInsets: UIEdgeInsets = .zero {
+        didSet { if safeInsets != oldValue { relayout() } }
+    }
+    var endCardFrame: CGRect? {
+        didSet { if endCardFrame != oldValue { relayout() } }
+    }
+    var legendFrame: CGRect? {
+        didSet { if legendFrame != oldValue { relayout() } }
+    }
+    var replayBarFrame: CGRect? {
+        didSet { if replayBarFrame != oldValue { relayout() } }
+    }
 
     override init(size: CGSize) {
         super.init(size: size)
@@ -133,7 +150,18 @@ final class FlightScene: SKScene {
     private func layoutScreen() {
         sky.texture = SKTexture(image: Self.skyImage(size: size))
         sky.size = size
-        hud.layout(in: size)
+        relayout()
+    }
+
+    /// Everything that depends on the safe area or the overlays.
+    private func relayout() {
+        guard isSetUp else { return }
+        let obstacles = [endCardFrame, legendFrame, replayBarFrame].compactMap { $0 }
+        hud.layout(in: size, safe: safeInsets, avoiding: obstacles)
+        if isReplaying {
+            replayOverlay.zoom = replayZoom
+            buildFlightPath()
+        }
     }
 
     private static func skyImage(size: CGSize) -> UIImage {
@@ -287,7 +315,8 @@ final class FlightScene: SKScene {
 
         if isReplaying && !cameraNode.hasActions() {
             let pull = Self.smoothstep(showDebris ? debrisTime / 0.5 : 0)
-            cameraNode.setScale(Self.replayZoom + (Self.debrisReplayZoom - Self.replayZoom) * pull)
+            let zoom = replayZoom
+            cameraNode.setScale(zoom + (zoom * Self.debrisReplayPullBack - zoom) * pull)
         } else if !isReplaying && showDebris {
             let pull = Self.smoothstep(debrisTime / 0.6)
             cameraNode.setScale(1 + (Self.debrisLiveZoom - 1) * pull)
@@ -351,7 +380,19 @@ final class FlightScene: SKScene {
 
     // MARK: - Replay
 
-    static let replayZoom: CGFloat = 0.3
+    /// The replay zooms in until the screen's short side, inside the safe
+    /// area, spans this much of the world: 2.43 m is what a 0.3 zoom shows
+    /// across an iPad's 810-point side. A phone gets the same view of the
+    /// arrows round the glider, not a smaller window onto them.
+    static let replayViewMetres = 2.43
+    /// Never closer in than the iPad's zoom.
+    static let closestReplayZoom: CGFloat = 0.3
+
+    var replayZoom: CGFloat {
+        let usable = min(size.width - safeInsets.left - safeInsets.right,
+                         size.height - safeInsets.top - safeInsets.bottom)
+        return max(Self.closestReplayZoom, Units.points(Self.replayViewMetres) / max(usable, 1))
+    }
 
     var recordingDuration: Double { recording.last?.time ?? 0 }
     /// The replay runs on past the impact while the pieces fly.
@@ -388,8 +429,9 @@ final class FlightScene: SKScene {
         trail.isHidden = true
         flightPath.isHidden = false
         replayOverlay.isHidden = false
+        replayOverlay.zoom = replayZoom
         buildFlightPath()
-        cameraNode.run(.scale(to: Self.replayZoom, duration: 0.35))
+        cameraNode.run(.scale(to: replayZoom, duration: 0.35))
     }
 
     func exitReplay() {
@@ -440,12 +482,12 @@ final class FlightScene: SKScene {
         }
         let base = SKShapeNode(path: plain)
         base.strokeColor = SKColor(white: 1, alpha: 0.55)
-        base.lineWidth = 6 * Self.replayZoom
+        base.lineWidth = 6 * replayZoom
         base.lineCap = .round
         flightPath.addChild(base)
         let red = SKShapeNode(path: stalled)
         red.strokeColor = ReplayOverlayNode.stallRed
-        red.lineWidth = 10 * Self.replayZoom
+        red.lineWidth = 10 * replayZoom
         red.lineCap = .round
         flightPath.addChild(red)
     }

@@ -1,4 +1,5 @@
 import SpriteKit
+import UIKit
 
 /// Child-facing readouts: meters, not numbers.
 @MainActor
@@ -30,16 +31,64 @@ final class HUDNode: SKNode {
         speedBar.setWarningBand(upTo: stallSpeed / maxSpeed)
     }
 
-    func layout(in size: CGSize) {
-        let left = -size.width / 2 + 44
-        let barHeight = min(260, size.height * 0.36)
+    /// Lays the meters out inside the safe area (clear of the camera cutout,
+    /// the rounded corners and the home indicator) and out from under any
+    /// SwiftUI card or bar on screen.
+    ///
+    /// - Parameters:
+    ///   - size: the scene size, in points.
+    ///   - safe: the safe-area insets, in points.
+    ///   - avoiding: frames of overlays in view coordinates (origin top left,
+    ///     y down), which is what SwiftUI reports.
+    func layout(in size: CGSize, safe: UIEdgeInsets, avoiding obstacles: [CGRect]) {
+        let margin: CGFloat = 16
+        // Room the labels need: "nose up" above the stick, the meter titles
+        // and "nose down" below.
+        let labelAbove: CGFloat = 30
+        let labelBelow: CGFloat = 30
+
+        // Horizontal centres, in view coordinates. Offsets are half the
+        // widest label so the text, not just the bar, clears the edge.
+        let leftEdge = safe.left + margin
+        let rightEdge = size.width - safe.right - margin
+        let altitudeX = leftEdge + 28
+        let speedX = altitudeX + 62
+        let stickX = rightEdge - 40
+        let leftSpan = (altitudeX - 30) ... (speedX + 30)
+        let rightSpan = (stickX - 42) ... (stickX + 42)
+
+        // Vertical band the meters may use.
+        var top = safe.top + margin
+        var bottom = size.height - safe.bottom - margin
+        for rect in obstacles where !rect.isEmpty {
+            let overlaps = rect.minX < leftSpan.upperBound && rect.maxX > leftSpan.lowerBound
+                || rect.minX < rightSpan.upperBound && rect.maxX > rightSpan.lowerBound
+            guard overlaps else { continue }
+            if rect.midY < size.height / 2 {
+                top = max(top, rect.maxY + 8)
+            } else {
+                bottom = min(bottom, rect.minY - 8)
+            }
+        }
+
+        // Tall on an iPad, shorter on an upright phone so a card in the middle
+        // of the screen doesn't cover the meters' titles.
+        let safeHeight = size.height - safe.top - safe.bottom
+        let safeWidth = size.width - safe.left - safe.right
+        var barHeight = min(260, safeHeight * 0.36)
+        if size.height > size.width { barHeight = min(barHeight, safeWidth * 0.42) }
+        barHeight = max(60, min(barHeight, bottom - top - labelAbove - labelBelow))
+
         altitudeBar.layout(height: barHeight)
         speedBar.layout(height: barHeight)
         stickGauge.layout(height: barHeight)
-        let y = size.height / 2 - 36 - barHeight / 2
-        altitudeBar.position = CGPoint(x: left, y: y)
-        speedBar.position = CGPoint(x: left + 62, y: y)
-        stickGauge.position = CGPoint(x: size.width / 2 - 60, y: y)
+
+        // To scene coordinates: origin at the centre, y up.
+        let centreY = top + labelAbove + barHeight / 2
+        let y = size.height / 2 - centreY
+        altitudeBar.position = CGPoint(x: altitudeX - size.width / 2, y: y)
+        speedBar.position = CGPoint(x: speedX - size.width / 2, y: y)
+        stickGauge.position = CGPoint(x: stickX - size.width / 2, y: y)
     }
 
     func update(altitude a: Double, speed v: Double, stick: Double) {

@@ -6,7 +6,12 @@
 # event is taken straight away, because the regular ones can lag by several
 # seconds while the recorder is running.
 #
-#   ci/demo.sh <udid> <bundle-id> <mode> <duration-seconds> <output-dir>
+#   ci/demo.sh <udid> <bundle-id> <mode> <duration-seconds> <output-dir> [orientation]
+#
+# orientation (portrait or landscape) pins the app's interface to it, since
+# nobody can turn the simulator by hand. Screenshots are taken with the
+# device's screen shape masked in black, so anything drawn under the camera
+# cutout or past a rounded corner shows up as missing.
 set -euo pipefail
 
 UDID=$1
@@ -14,6 +19,7 @@ BUNDLE=$2
 MODE=$3
 DURATION=$4
 OUT=$5/$MODE
+ORIENTATION=${6:-}
 mkdir -p "$OUT/screenshots"
 
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
@@ -24,14 +30,18 @@ xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/$MODE.mp4" &
 RECORDER=$!
 sleep 2
 
-xcrun simctl launch "$UDID" "$BUNDLE" -FLDemo "$MODE"
+if [ -n "$ORIENTATION" ]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" -FLDemo "$MODE" -FLOrientation "$ORIENTATION"
+else
+  xcrun simctl launch "$UDID" "$BUNDLE" -FLDemo "$MODE"
+fi
 START=$(date +%s)
 i=0
 seen=0
 while [ $(( $(date +%s) - START )) -lt "$DURATION" ]; do
   T=$(( $(date +%s) - START ))
   NAME=$(printf '%s-%03d-t%03ds.png' "$MODE" "$i" "$T")
-  xcrun simctl io "$UDID" screenshot "$OUT/screenshots/$NAME" >/dev/null 2>&1 || true
+  xcrun simctl io "$UDID" screenshot --mask=black "$OUT/screenshots/$NAME" >/dev/null 2>&1 || true
   i=$((i + 1))
 
   # Event-triggered screenshots, one per new line in the app's event log.
@@ -44,7 +54,7 @@ while [ $(( $(date +%s) - START )) -lt "$DURATION" ]; do
       slug=$(echo "$line" | sed -E 's/^ *[0-9.]+ +//; s/[^A-Za-z0-9]+/-/g; s/-+$//' | cut -c1-40)
       [ -n "$slug" ] || continue
       sleep 0.5
-      xcrun simctl io "$UDID" screenshot "$OUT/screenshots/$MODE-event-$(printf '%02d' "$seen")-$slug.png" >/dev/null 2>&1 || true
+      xcrun simctl io "$UDID" screenshot --mask=black "$OUT/screenshots/$MODE-event-$(printf '%02d' "$seen")-$slug.png" >/dev/null 2>&1 || true
     done
   fi
   sleep 1
