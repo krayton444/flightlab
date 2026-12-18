@@ -63,7 +63,7 @@ final class GameModel {
     func openReplay() {
         guard case .ended = phase, scene.recordingDuration > 0 else { return }
         scene.enterReplay()
-        replayDuration = scene.recordingDuration
+        replayDuration = scene.replayDuration
         stallIntervals = scene.stallIntervals()
         replayTime = 0
         isReplayPlaying = true

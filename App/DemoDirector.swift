@@ -100,6 +100,41 @@ final class DemoDirector {
                 Step(name: "scrub to 6.3 s, flying again", isReady: wait(8)) { $0.model?.replayTime = 6.3 },
                 Step(name: "done", isReady: wait(8)) { _ in }
             ]
+        case "crash":
+            // Nose it into the ground hard enough to break it up, then watch
+            // the breakup back at quarter speed, stopping on a few moments,
+            // scrub back to before the impact, and fly again.
+            let impact = { (d: DemoDirector) in d.model?.scene.recordingDuration ?? 0 }
+            let at = { (offset: Double) in
+                { (d: DemoDirector) in d.model?.replayTime = impact(d) + offset }
+            }
+            return [
+                Step(name: "launch push", isReady: wait(1.5)) { $0.model?.launch(autopilot: pushIn) },
+                Step(name: "live breakup", isReady: afterEnd(0.2)) { d in
+                    let broke = d.model?.scene.brokeUp ?? false
+                    d.write("broke up: \(broke)")
+                },
+                Step(name: "live pieces at rest", isReady: afterEnd(2.5)) { _ in },
+                Step(name: "replay from 0.4 s before impact", isReady: afterEnd(4)) { d in
+                    d.model?.openReplay()
+                    at(-0.4)(d)
+                },
+                Step(name: "pause 0.12 s after impact", isReady: { d in
+                    (d.model?.replayTime ?? 0) >= impact(d) + 0.12
+                }) { d in
+                    d.model?.isReplayPlaying = false
+                    at(0.12)(d)
+                },
+                Step(name: "scrub to 0.45 s after impact", isReady: wait(6), action: at(0.45)),
+                Step(name: "scrub to 1.8 s after impact, at rest", isReady: wait(6), action: at(1.8)),
+                Step(name: "scrub back to 0.1 s before impact", isReady: wait(6), action: at(-0.1)),
+                Step(name: "fly again", isReady: wait(6)) { d in
+                    d.model?.closeReplay()
+                    d.model?.launch(autopilot: gentle)
+                },
+                Step(name: "flying again", isReady: wait(1.5)) { _ in },
+                Step(name: "done", isReady: wait(3)) { _ in }
+            ]
         default:
             return [
                 Step(name: "launch stall", isReady: wait(1.5)) { $0.model?.launch(autopilot: stall) },
