@@ -134,6 +134,8 @@ private struct ArrowKey: View {
             KeyItem(colour: Color(uiColor: ReplayOverlayNode.dragColour), symbol: "arrow.left", text: "drag")
             KeyItem(colour: Color(uiColor: ReplayOverlayNode.weightColour), symbol: "arrow.down", text: "weight")
             KeyItem(colour: Color(uiColor: ReplayOverlayNode.stallRed), symbol: "exclamationmark.triangle.fill", text: "stalled")
+            KeyItem(colour: .white, symbol: "circle.lefthalf.filled", text: "balance point")
+            KeyItem(colour: Color(uiColor: ReplayOverlayNode.neutralPointBlue), symbol: "diamond.fill", text: "neutral point")
             if showGuess {
                 KeyItem(colour: Color(uiColor: FlightScene.guessColour), symbol: "scribble", text: "your guess")
             }

@@ -36,6 +36,19 @@ final class AircraftNode: SKNode {
     }
 
     private func build() {
+        // The ballast: a lead block in the fuselage, drawn where it would
+        // have to be to put the centre of gravity where it is.
+        let leadX = Ballast.weightX(forCentreOfGravity: airframe.centreOfGravityX)
+        let lead = SKShapeNode(rectOf: CGSize(width: Units.points(0.07), height: Units.points(0.035)),
+                               cornerRadius: Units.points(0.006))
+        lead.fillColor = SKColor(white: 0.32, alpha: 1)
+        lead.strokeColor = Self.outline
+        lead.lineWidth = 1
+        lead.position = local(leadX, 0.0)
+        lead.zPosition = 4
+        addChild(lead)
+        fuselageParts.append(lead)
+
         let tail = airframe.panels.first { $0.isControlSurface }
         for panel in airframe.panels {
             switch panel.role {

@@ -14,7 +14,9 @@ final class FlightScene: SKScene {
     weak var model: GameModel?
 
     // Simulation
-    let airframe = Catalog.referenceGlider()
+    /// Rebuilt when he slides the ballast (M4); fixed for the length of a
+    /// flight and its replay.
+    private(set) var airframe = Catalog.referenceGlider(centreOfGravityX: GameModel.startingBallast)
     private(set) lazy var simulator = Simulator(airframe: airframe)
     private(set) var state = FlightState.launched(
         from: 0, FlightScene.launchAltitude, speed: FlightScene.launchSpeed, angle: 0)
@@ -91,7 +93,14 @@ final class FlightScene: SKScene {
     static let planMaxX = 420.0
     static let planMaxY = 42.0
     /// Points kept clear under the planning view for the Throw button.
-    var planBottomReserve: CGFloat = 150
+    /// Screen points under the ground line kept for the hangar panel and
+    /// the Throw button; ContentView reports their height.
+    var planBottomReserve: CGFloat {
+        guard let panel = planningPanelFrame else { return 150 }
+        return max(60, size.height - safeInsets.bottom - panel.minY + 10)
+    }
+    /// The hangar panel and Throw button, in view coordinates.
+    var planningPanelFrame: CGRect?
     static let guessColour = SKColor(red: 1.0, green: 0.55, blue: 0.10, alpha: 1)
     private let planNode = SKNode()
     private let startMarker = SKShapeNode(circleOfRadius: 10)
@@ -305,6 +314,28 @@ final class FlightScene: SKScene {
         planNode.isHidden = false
         predictionLine.isHidden = false
         hud.isHidden = true
+    }
+
+    /// Moves the centre of gravity, on the planning screen only: rebuilds the
+    /// airframe, the simulator and the drawings that are built from it.
+    func setBallast(centreOfGravityX cg: Double) {
+        guard !isRunning, !isReplaying, cg != airframe.centreOfGravityX else { return }
+        airframe = Catalog.referenceGlider(centreOfGravityX: cg)
+        simulator = Simulator(airframe: airframe)
+        guard isSetUp else { return }
+        let oldAircraft = aircraft
+        aircraft = AircraftNode(airframe: airframe)
+        aircraft.zPosition = oldAircraft.zPosition
+        aircraft.position = oldAircraft.position
+        aircraft.zRotation = oldAircraft.zRotation
+        oldAircraft.parent?.addChild(aircraft)
+        oldAircraft.removeFromParent()
+        let oldOverlay = replayOverlay
+        replayOverlay = ReplayOverlayNode(airframe: airframe)
+        replayOverlay.zPosition = oldOverlay.zPosition
+        replayOverlay.isHidden = true
+        oldOverlay.parent?.addChild(replayOverlay)
+        oldOverlay.removeFromParent()
     }
 
     private func leavePlanning() {
