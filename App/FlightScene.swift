@@ -23,8 +23,9 @@ final class FlightScene: SKScene {
     private(set) var isRunning = false
     private var accumulator = 0.0
     private var stepCount = 0
-    /// Every step of the current flight, for the demo CSV.
-    private(set) var flightLog: [FlightLogRow] = []
+    /// Every step of the current flight. The replay plays this back.
+    private(set) var recording: [RecordedFrame] = []
+    private(set) var isReplaying = false
     private var lastUpdateTime: TimeInterval?
 
     // Input
@@ -45,6 +46,8 @@ final class FlightScene: SKScene {
     private let trail = SKShapeNode()
     private var trailPoints: [CGPoint] = []
     private lazy var aircraft = AircraftNode(airframe: airframe)
+    private lazy var replayOverlay = ReplayOverlayNode(airframe: airframe)
+    private let flightPath = SKNode()
     private var isSetUp = false
 
     // Stall speed of the wing, for the speed meter's warning band.
@@ -94,6 +97,13 @@ final class FlightScene: SKScene {
         aircraft.zPosition = 10
         addChild(aircraft)
 
+        flightPath.zPosition = 6
+        flightPath.isHidden = true
+        addChild(flightPath)
+        replayOverlay.zPosition = 20
+        replayOverlay.isHidden = true
+        addChild(replayOverlay)
+
         hud.configure(maxAltitude: Self.launchAltitude + 8, maxSpeed: 22, stallSpeed: stallSpeed)
         layoutScreen()
         resetToLaunch()
@@ -129,6 +139,7 @@ final class FlightScene: SKScene {
     // MARK: - Flight lifecycle
 
     func launch(autopilot: Autopilot?) {
+        exitReplay()
         self.autopilot = autopilot
         resetToLaunch()
         isRunning = true
@@ -140,7 +151,7 @@ final class FlightScene: SKScene {
         simTime = 0
         accumulator = 0
         stepCount = 0
-        flightLog.removeAll(keepingCapacity: true)
+        recording.removeAll(keepingCapacity: true)
         elevator = 0
         stick = 0
         touchStick = 0
@@ -155,7 +166,11 @@ final class FlightScene: SKScene {
         lastUpdateTime = currentTime
 
         model?.demo?.tick(dt)
-        if isRunning { advance(by: dt) }
+        if isReplaying {
+            advanceReplay(by: dt)
+        } else if isRunning {
+            advance(by: dt)
+        }
         render()
     }
 
@@ -173,7 +188,7 @@ final class FlightScene: SKScene {
             stepCount += 1
             state = frame.state
             lastFrame = frame
-            flightLog.append(FlightLogRow(time: simTime, frame: frame, stick: stick, elevator: elevator))
+            recording.append(RecordedFrame(time: simTime, frame: frame, stick: stick, elevator: elevator))
 
             if stepCount % 4 == 0 { appendTrail() }
             if state.y <= 0 {
@@ -208,28 +223,40 @@ final class FlightScene: SKScene {
     // MARK: - Rendering
 
     private func render() {
-        let position = Units.point(x: state.x, y: max(state.y, 0))
+        let replayed = isReplaying ? replayFrame() : nil
+        let shownState = replayed?.frame.state ?? state
+        let shownDiagnostics = replayed?.frame.diagnostics ?? lastFrame?.diagnostics
+        let shownElevator = replayed?.elevator ?? elevator
+        let shownStick = replayed?.stick ?? stick
+
+        let position = Units.point(x: shownState.x, y: max(shownState.y, 0))
         aircraft.position = position
-        aircraft.zRotation = CGFloat(state.pitch)
-        aircraft.update(elevator: elevator)
+        aircraft.zRotation = CGFloat(shownState.pitch)
+        aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
+
+        if let r = replayed {
+            replayOverlay.update(state: r.frame.state, diagnostics: r.frame.diagnostics, elevator: r.elevator)
+        }
 
         followCamera(target: position)
 
-        if trailPoints.count > 1 {
+        if !isReplaying && trailPoints.count > 1 {
             let path = CGMutablePath()
             path.addLines(between: trailPoints + [position])
             trail.path = path
         }
 
-        hud.update(altitude: max(state.y, 0), speed: state.speed, stick: stick)
+        hud.update(altitude: max(shownState.y, 0), speed: shownState.speed, stick: shownStick)
     }
 
     private func followCamera(target: CGPoint) {
         let scale = cameraNode.xScale
         screenNode.setScale(1 / scale)
         // Plane a little left of centre so there's room to see where it's going;
-        // keep the ground in the bottom of the frame when it's low.
-        let x = target.x + size.width * 0.15 * scale
+        // keep the ground in the bottom of the frame when it's low. In the
+        // replay the arrows reach all round the plane, so centre it.
+        let lead: CGFloat = isReplaying ? 0 : 0.15
+        let x = target.x + size.width * lead * scale
         let lowest = size.height * 0.32 * scale
         cameraNode.position = CGPoint(x: x, y: max(target.y, lowest))
 
@@ -242,6 +269,7 @@ final class FlightScene: SKScene {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first, let view else { return }
+        guard !isReplaying else { return }
         touchStartY = touch.location(in: view).y
         touchStick = 0
     }
@@ -260,5 +288,104 @@ final class FlightScene: SKScene {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         touchStartY = nil
         touchStick = 0
+    }
+
+    // MARK: - Replay
+
+    static let replayZoom: CGFloat = 0.5
+
+    var recordingDuration: Double { recording.last?.time ?? 0 }
+
+    /// Stretches of the flight where the wing was past its stall break, for
+    /// marking the scrubber.
+    func stallIntervals() -> [ClosedRange<Double>] {
+        var result: [ClosedRange<Double>] = []
+        var start: Double?
+        for r in recording {
+            let stalled = r.wing?.isStalled ?? false
+            if stalled, start == nil { start = r.time }
+            if !stalled, let s = start {
+                result.append(s ... r.time)
+                start = nil
+            }
+        }
+        if let s = start, let end = recording.last?.time { result.append(s ... end) }
+        return result
+    }
+
+    /// When the wing was deepest into its stall, if it stalled at all.
+    func deepestStallTime() -> Double? {
+        let stalled = recording.filter { $0.wing?.isStalled ?? false }
+        return stalled.max { abs($0.wing!.angleOfAttack) < abs($1.wing!.angleOfAttack) }?.time
+    }
+
+    func enterReplay() {
+        guard !recording.isEmpty, !isReplaying else { return }
+        isReplaying = true
+        isRunning = false
+        aircraft.clearCrash()
+        trail.isHidden = true
+        flightPath.isHidden = false
+        replayOverlay.isHidden = false
+        buildFlightPath()
+        cameraNode.run(.scale(to: Self.replayZoom, duration: 0.35))
+    }
+
+    func exitReplay() {
+        guard isReplaying else { return }
+        isReplaying = false
+        trail.isHidden = false
+        flightPath.isHidden = true
+        replayOverlay.isHidden = true
+        cameraNode.removeAllActions()
+        cameraNode.setScale(1)
+    }
+
+    private func replayFrame() -> RecordedFrame? {
+        guard !recording.isEmpty, let model else { return nil }
+        let index = Int((model.replayTime / Self.fixedStep).rounded()) - 1
+        return recording[min(max(index, 0), recording.count - 1)]
+    }
+
+    private func advanceReplay(by dt: Double) {
+        guard let model, model.isReplayPlaying else { return }
+        let next = model.replayTime + dt * GameModel.replaySpeed
+        if next >= recordingDuration {
+            model.replayTime = recordingDuration
+            model.isReplayPlaying = false
+        } else {
+            model.replayTime = next
+        }
+    }
+
+    /// The whole path, faint, with the stalled stretches in red so he can see
+    /// where on the flight the lift went.
+    private func buildFlightPath() {
+        flightPath.removeAllChildren()
+        let plain = CGMutablePath()
+        let stalled = CGMutablePath()
+        var lastStalled: Bool?
+        for (i, r) in recording.enumerated() where i % 3 == 0 || i == recording.count - 1 {
+            let p = Units.point(x: r.frame.state.x, y: max(r.frame.state.y, 0))
+            let isStalled = r.wing?.isStalled ?? false
+            if lastStalled == nil {
+                plain.move(to: p)
+                stalled.move(to: p)
+            } else {
+                if isStalled { stalled.addLine(to: p) } else { stalled.move(to: p) }
+                if isStalled || lastStalled == true { plain.move(to: p) } else { plain.addLine(to: p) }
+            }
+            lastStalled = isStalled
+        }
+        let base = SKShapeNode(path: plain)
+        base.strokeColor = SKColor(white: 1, alpha: 0.55)
+        base.lineWidth = 3
+        base.lineCap = .round
+        flightPath.addChild(base)
+        let red = SKShapeNode(path: stalled)
+        red.strokeColor = ReplayOverlayNode.stallRed
+        red.lineWidth = 5
+        red.lineCap = .round
+        flightPath.addChild(red)
     }
 }
