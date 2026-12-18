@@ -120,7 +120,8 @@ final class DemoDirector {
                 Step(name: "done", isReady: afterEnd(3)) { _ in }
             ]
         case "m3":
-            // Predict, fly, see how close it was. A good guess for a
+            // Predict, fly, see how close it was. Long waits because the
+            // simulator's screenshots run seconds behind while it records. A good guess for a
             // hands-off glide first, then a bad one (he thinks it'll climb)
             // for a flight pushed into the ground.
             let guess = { (points: [(Double, Double)]) in
@@ -138,24 +139,24 @@ final class DemoDirector {
             return [
                 Step(name: "plan: guess a long glide", isReady: wait(1.5),
                      action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
-                Step(name: "throw hands-off", isReady: wait(4)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "throw hands-off", isReady: wait(14)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "end card, close guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 16 s beside the guess", isReady: afterEnd(9)) { d in
+                Step(name: "replay at 16 s beside the guess", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
                     d.model?.isReplayPlaying = false
                     d.model?.replayTime = 16
                 },
-                Step(name: "plan again: last flight and old guess", isReady: wait(8)) { $0.model?.plan() },
-                Step(name: "plan: guess it climbs", isReady: wait(5),
+                Step(name: "plan again: last flight and old guess", isReady: wait(14)) { $0.model?.plan() },
+                Step(name: "plan: guess it climbs", isReady: wait(8),
                      action: guess([(40, 36), (120, 38), (250, 25), (330, 10)])),
-                Step(name: "throw pushed in", isReady: wait(4)) { $0.model?.launch(autopilot: pushIn) },
+                Step(name: "throw pushed in", isReady: wait(14)) { $0.model?.launch(autopilot: pushIn) },
                 Step(name: "end card, far-off guess", isReady: afterEnd(2.5), action: result),
-                Step(name: "replay at 3 s, guess far above", isReady: afterEnd(9)) { d in
+                Step(name: "replay at 3 s, guess far above", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
                     d.model?.isReplayPlaying = false
                     d.model?.replayTime = 3
                 },
-                Step(name: "done", isReady: wait(8)) { _ in }
+                Step(name: "done", isReady: wait(14)) { _ in }
             ]
         case "crash":
             // Nose it into the ground hard enough to break it up, look at the
