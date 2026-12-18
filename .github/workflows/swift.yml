@@ -33,9 +33,25 @@ jobs:
         run: swift test
 
   ios-app:
-    name: iOS app (simulator build and scripted flight)
+    name: ${{ matrix.name }}
     runs-on: macos-15
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS app (simulator build and scripted flight)
+            device: ipad
+            orientation: ""
+            label: ipad
+          - name: iOS app (iPhone 16 Pro, portrait)
+            device: iphone
+            orientation: portrait
+            label: iphone-portrait
+          - name: iOS app (iPhone 16 Pro, landscape)
+            device: iphone
+            orientation: landscape
+            label: iphone-landscape
     env:
       BUNDLE_ID: com.krayton444.flightlab
     steps:
@@ -46,9 +62,9 @@ jobs:
         run: brew install xcodegen
       - name: Generate Xcode project
         run: xcodegen generate
-      - name: Create iPad simulator
+      - name: Create simulator
         id: sim
-        run: ci/make-simulator.sh >> "$GITHUB_OUTPUT"
+        run: ci/make-simulator.sh ${{ matrix.device }} >> "$GITHUB_OUTPUT"
       - name: Build app for simulator
         run: |
           mkdir -p artifacts
@@ -64,18 +80,18 @@ jobs:
       - name: Install app
         run: xcrun simctl install "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/FlightLab.app
       - name: Scripted flights (M1)
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m1 58 artifacts
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m1 58 artifacts "${{ matrix.orientation }}"
       - name: Scripted stall and replay (M2)
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 110 artifacts
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 110 artifacts "${{ matrix.orientation }}"
       - name: Scripted hard crash, breakup and its replay
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" crash 95 artifacts
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" crash 95 artifacts "${{ matrix.orientation }}"
       - name: Screenshot previews in the log
         if: always()
-        run: ci/previews.sh artifacts
+        run: ci/previews.sh artifacts ${{ matrix.label }}
       - name: Upload screenshots, recordings and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flightlab-simulator-demo
+          name: flightlab-simulator-demo-${{ matrix.label }}
           path: artifacts/
           retention-days: 30
