@@ -408,6 +408,11 @@ final class FlightScene: SKScene {
         } else {
             showGuessFlag(model?.guess)
         }
+        // A pole's tag right by the flag would sit under the flag's own.
+        let flagX: CGFloat? = guessFlag.isHidden ? nil : guessFlag.position.x
+        for pole in rulerPoles {
+            pole.crowded = flagX.map { abs(pole.position.x - $0) / zoom < 48 } ?? false
+        }
     }
 
     /// Where on the ground he can put his guess, in metres.
@@ -871,6 +876,8 @@ final class FlightScene: SKScene {
         isReplaying = true
         isRunning = false
         aircraft.clearCrash()
+        // Zoomed in this far the distance tags would sit on the meters.
+        scenery.showsPostLabels = false
         trail.isHidden = true
         flightPath.isHidden = false
         replayOverlay.isHidden = false
@@ -886,6 +893,7 @@ final class FlightScene: SKScene {
         flightPath.isHidden = true
         replayOverlay.isHidden = true
         replayOverlay.avoid = []
+        scenery.showsPostLabels = true
         cameraNode.removeAllActions()
         liveZoom = targetLiveZoom(altitude: state.y)
         cameraNode.setScale(liveZoom)

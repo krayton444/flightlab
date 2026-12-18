@@ -86,7 +86,7 @@ jobs:
       - name: Scripted stall and replay (M2)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 110 artifacts "${{ matrix.orientation }}"
       - name: Scripted landing guesses and their scores (M3)
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m3 200 artifacts "${{ matrix.orientation }}"
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m3 260 artifacts "${{ matrix.orientation }}"
       - name: Scripted ballast, three balances (M4)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m4 240 artifacts "${{ matrix.orientation }}"
       - name: Scripted hard crash, breakup and its replay

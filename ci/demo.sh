@@ -52,9 +52,13 @@ while [ $(( $(date +%s) - START )) -lt "$DURATION" ]; do
       seen=$((seen + 1))
       line=$(sed -n "${seen}p" "$EVENTS")
       slug=$(echo "$line" | sed -E 's/^ *[0-9.]+ +//; s/[^A-Za-z0-9]+/-/g; s/-+$//' | cut -c1-40)
-      [ -n "$slug" ] || continue
-      sleep 0.5
-      xcrun simctl io "$UDID" screenshot --mask=black "$OUT/screenshots/$MODE-event-$(printf '%02d' "$seen")-$slug.png" >/dev/null 2>&1 || true
+      if [ -n "$slug" ]; then
+        sleep 0.5
+        xcrun simctl io "$UDID" screenshot --mask=black "$OUT/screenshots/$MODE-event-$(printf '%02d' "$seen")-$slug.png" >/dev/null 2>&1 || true
+      fi
+      # Tells the app this event's screenshot is in, so a step that waits
+      # for it can go on (DemoDirector.waitForShot).
+      echo "$seen" >> "$DATA/Documents/demo-shots.txt"
     done
   fi
   sleep 1

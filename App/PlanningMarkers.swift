@@ -70,8 +70,16 @@ final class RulerPole: SKNode {
 
     var showsLabel = true {
         didSet {
-            tag.isHidden = !showsLabel
+            tag.isHidden = !showsLabel || crowded
             pole.size = CGSize(width: showsLabel ? 4 : 3, height: showsLabel ? 30 : 16)
+        }
+    }
+
+    /// Set when his flag stands close enough that the tags would overlap.
+    var crowded = false {
+        didSet {
+            guard crowded != oldValue else { return }
+            tag.isHidden = !showsLabel || crowded
         }
     }
 }

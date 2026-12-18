@@ -70,7 +70,7 @@ final class SceneryNode: SKNode {
             let major = k % 4 == 0
             let post = SKSpriteNode(
                 color: major ? SKColor(red: 0.85, green: 0.20, blue: 0.15, alpha: 1) : SKColor(white: 0.97, alpha: 1),
-                size: CGSize(width: Units.points(major ? 0.10 : 0.06), height: Units.points(major ? 1.6 : 0.8)))
+                size: CGSize(width: Units.points(major ? 0.07 : 0.06), height: Units.points(major ? 1.6 : 0.8)))
             post.anchorPoint = CGPoint(x: 0.5, y: 0)
             post.position = Units.point(x: x, y: 0)
             post.zPosition = 2

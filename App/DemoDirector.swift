@@ -24,6 +24,11 @@ final class DemoDirector {
     private var clock = 0.0
     private var endedAt: Double?
     private let log: FileHandle?
+    /// Lines written to the event log, and where ci/demo.sh notes each
+    /// screenshot it has taken for one: on a busy runner a screenshot can
+    /// take most of a minute, so a step can wait for it.
+    private var eventsWritten = 0
+    private let shotsURL: URL
 
     init(mode: String, model: GameModel) {
         self.model = model
@@ -31,6 +36,7 @@ final class DemoDirector {
         let logURL = docs.appendingPathComponent("demo-events.txt")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         log = try? FileHandle(forWritingTo: logURL)
+        shotsURL = docs.appendingPathComponent("demo-shots.txt")
         steps = Self.script(named: mode)
         // The earlier scripts were written for the best balance; only the
         // ballast script starts from the game's nose-heavy default.
@@ -41,6 +47,11 @@ final class DemoDirector {
     func tick(_ dt: Double) {
         clock += dt
         sinceLastStep += dt
+        // A hold for a screenshot lasts until the screenshot is in.
+        if let scene = model?.scene, scene.demoHold > 0, scene.demoHold < 0.5,
+           !lastEventShot, sinceLastStep < Self.longestShotWait {
+            scene.demoHold = 0.5
+        }
         guard stepIndex < steps.count else { return }
         let step = steps[stepIndex]
         if step.isReady(self) {
@@ -138,9 +149,9 @@ final class DemoDirector {
             return [
                 Step(name: "", isReady: wait(1.5)) { $0.model?.scene.demoHoldFinger(atMetres: 365) },
                 Step(name: "plan: finger down, zoomed in", isReady: wait(1)) { _ in },
-                Step(name: "", isReady: wait(12)) { $0.model?.scene.demoLiftFinger() },
+                Step(name: "", isReady: waitForShot(6)) { $0.model?.scene.demoLiftFinger() },
                 Step(name: "plan: guess set, zoomed back out", isReady: wait(1.5)) { _ in },
-                Step(name: "throw hands-off", isReady: wait(12)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "throw hands-off", isReady: waitForShot(6)) { $0.model?.launch(autopilot: Autopilot([])) },
                 Step(name: "flying toward the flag", isReady: { d in (d.model?.scene.simTime ?? 0) >= 24 }) { d in
                     d.model?.scene.demoHold = 12
                 },
@@ -152,8 +163,8 @@ final class DemoDirector {
                     model.replayTime = max(0, model.scene.recordingDuration - 1.2)
                 },
                 Step(name: "plan again: last flight and old guess", isReady: wait(14)) { $0.model?.plan() },
-                Step(name: "plan: guess it goes a long way", isReady: wait(8), action: guess(400)),
-                Step(name: "throw pushed in", isReady: wait(14)) { $0.model?.launch(autopilot: pushIn) },
+                Step(name: "plan: guess it goes a long way", isReady: waitForShot(8), action: guess(400)),
+                Step(name: "throw pushed in", isReady: waitForShot(8)) { $0.model?.launch(autopilot: pushIn) },
                 Step(name: "end card, far-off guess", isReady: afterEnd(2.5), action: result),
                 Step(name: "replay at 3 s", isReady: afterEnd(20)) { d in
                     d.model?.openReplay()
@@ -250,7 +261,24 @@ final class DemoDirector {
 
     // MARK: - Output
 
+    /// Whether ci/demo.sh has screenshotted the latest event. Outside CI
+    /// nothing writes the file, so steps fall back to their own timing plus
+    /// `longestShotWait`.
+    private var lastEventShot: Bool {
+        guard let text = try? String(contentsOf: shotsURL, encoding: .utf8) else { return false }
+        return text.split(separator: "\n").count >= eventsWritten
+    }
+
+    static let longestShotWait = 90.0
+
+    /// Ready `seconds` after the last step, and once the screenshot of the
+    /// last event is in (or after `longestShotWait`).
+    private static func waitForShot(_ seconds: Double) -> (DemoDirector) -> Bool {
+        { d in d.sinceLastStep >= seconds && (d.lastEventShot || d.sinceLastStep >= longestShotWait) }
+    }
+
     private func write(_ line: String) {
+        eventsWritten += 1
         let text = String(format: "%8.2f  ", clock) + line + "\n"
         log?.write(Data(text.utf8))
     }
