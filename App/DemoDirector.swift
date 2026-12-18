@@ -105,8 +105,10 @@ final class DemoDirector {
             // the breakup back at quarter speed, stopping on a few moments,
             // scrub back to before the impact, and fly again.
             let impact = { (d: DemoDirector) in d.model?.scene.recordingDuration ?? 0 }
-            let at = { (offset: Double) in
-                { (d: DemoDirector) in d.model?.replayTime = impact(d) + offset }
+            let at = { (offset: Double) -> (DemoDirector) -> Void in
+                { (d: DemoDirector) -> Void in
+                    if let model = d.model { model.replayTime = impact(d) + offset }
+                }
             }
             return [
                 Step(name: "launch push", isReady: wait(1.5)) { $0.model?.launch(autopilot: pushIn) },
