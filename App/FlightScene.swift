@@ -113,6 +113,15 @@ final class FlightScene: SKScene {
     private let guessFlag = GuessFlagNode()
     private var drawnPlanZoom: CGFloat = 0
 
+    // Ghosts: other players' best flights (or his own, alone), flown
+    // alongside his in step with his clock. Hidden in the replay, which is
+    // for looking at his own flight.
+    private let ghostLayer = SKNode()
+    private var ghostNodes: [GhostNode] = []
+    /// Seconds since the throw, for the ghosts. Runs on after he has come
+    /// down, so a ghost that's still in the air finishes its flight.
+    private(set) var ghostClock = 0.0
+
     // The guess is a tap, and on a phone the whole course is a thin strip,
     // so the camera zooms in round his finger while it's down: the poles get
     // big and the flag follows his finger, to the foot. Lifting the finger
@@ -213,6 +222,8 @@ final class FlightScene: SKScene {
         addChild(aircraft)
         debris.zPosition = 10
         addChild(debris)
+        ghostLayer.zPosition = 7
+        addChild(ghostLayer)
 
         ghostLine.strokeColor = SKColor(white: 1, alpha: 0.6)
         ghostLine.lineCap = .round
@@ -410,8 +421,11 @@ final class FlightScene: SKScene {
         }
         // A pole's tag right by the flag would sit under the flag's own.
         let flagX: CGFloat? = guessFlag.isHidden ? nil : guessFlag.position.x
+        let pinTags = layoutPinTags(zoom: zoom, flagX: flagX)
         for pole in rulerPoles {
-            pole.crowded = flagX.map { abs(pole.position.x - $0) / zoom < 48 } ?? false
+            let nearFlag = flagX.map { abs(pole.position.x - $0) / zoom < 48 } ?? false
+            let nearPin = pinTags.contains { abs(pole.position.x - $0) / zoom < 52 }
+            pole.crowded = nearFlag || nearPin
         }
     }
 
@@ -486,6 +500,7 @@ final class FlightScene: SKScene {
         debris.clear()
         brokeUp = false
         sinceImpact = 0
+        ghostClock = 0
         aircraft.isHidden = false
         snapLiveZoom()
     }
@@ -531,7 +546,102 @@ final class FlightScene: SKScene {
         } else if isRunning {
             advance(by: dt)
         }
+        if isRunning {
+            ghostClock = simTime
+        } else if !isReplaying && !isPlanning && lastFrame != nil {
+            ghostClock += dt
+        }
         render()
+    }
+
+    // MARK: - Ghosts
+
+    struct Ghost {
+        let run: GhostRun
+        let colour: SKColor
+        let label: String
+    }
+
+    /// The ghosts to race on the next throw. Set on the planning screen.
+    func setGhosts(_ ghosts: [Ghost]) {
+        ghostLayer.removeAllChildren()
+        ghostNodes = ghosts.map { ghost in
+            let node = GhostNode(run: ghost.run, colour: ghost.colour, label: ghost.label)
+            ghostLayer.addChild(node)
+            return node
+        }
+    }
+
+    /// This flight, kept so it can be raced as a ghost.
+    func ghostRun() -> GhostRun {
+        var samples = [GhostSample(t: 0, x: 0, y: Self.launchAltitude, pitch: 0)]
+        for (i, r) in recording.enumerated() where i % 6 == 5 || i == recording.count - 1 {
+            let s = r.frame.state
+            samples.append(GhostSample(t: r.time, x: s.x, y: max(s.y, 0), pitch: s.pitch))
+        }
+        return GhostRun(samples: samples, distance: max(0, state.x))
+    }
+
+    private func showGhosts(planning: Bool) {
+        ghostLayer.isHidden = isReplaying
+        guard !isReplaying else { return }
+        let scale = cameraNode.xScale
+        if planning {
+            for node in ghostNodes { node.show(time: nil, scale: scale) }
+            return
+        }
+        // What's on screen, inside the safe area and a little in from it.
+        let c = cameraNode.position
+        let margin: CGFloat = 28
+        let visible = CGRect(
+            x: c.x + (-size.width / 2 + safeInsets.left + margin) * scale,
+            y: c.y + (-size.height / 2 + safeInsets.bottom + margin) * scale,
+            width: max(size.width - safeInsets.left - safeInsets.right - 2 * margin, 1) * scale,
+            height: max(size.height - safeInsets.top - safeInsets.bottom - 2 * margin, 1) * scale)
+        // The meters and the feet box, in world points, for the pointers to
+        // keep off.
+        let blocks: [CGRect?] = view == nil ? []
+            : [hud.leftBlock, hud.rightBlock, hud.showsReadout ? hud.readoutBlock : nil]
+        let avoid = blocks.compactMap { rect -> CGRect? in
+            guard let rect, !rect.isEmpty else { return nil }
+            let a = convertPoint(fromView: CGPoint(x: rect.minX, y: rect.minY))
+            let b = convertPoint(fromView: CGPoint(x: rect.maxX, y: rect.maxY))
+            return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+        }
+        for node in ghostNodes { node.show(time: ghostClock, scale: scale, visible: visible, avoid: avoid) }
+    }
+
+    /// Planning view: the ghosts' distance tags go up a level where they
+    /// would overlap each other or his flag's tag, and a ruler pole's tag
+    /// gives way to a ghost's beside it. Screen points throughout.
+    private func layoutPinTags(zoom: CGFloat, flagX: CGFloat?) -> [CGFloat] {
+        // Taken stretches across the screen at each level.
+        var taken: [[ClosedRange<CGFloat>]] = []
+        func occupy(_ level: Int, _ span: ClosedRange<CGFloat>) {
+            while taken.count <= level { taken.append([]) }
+            taken[level].append(span)
+        }
+        func free(_ level: Int, _ span: ClosedRange<CGFloat>) -> Bool {
+            level >= taken.count || !taken[level].contains { $0.overlaps(span) }
+        }
+        if let flagX {
+            // The flag's tag sits about as high as levels 0 and 1.
+            let x = flagX / zoom
+            occupy(0, (x - 45) ... (x + 45))
+            occupy(1, (x - 45) ... (x + 45))
+        }
+        var levelZero: [CGFloat] = []
+        for node in ghostNodes.sorted(by: { $0.pinX < $1.pinX }) {
+            let x = node.pinX / zoom
+            let half = node.pinTagWidth / 2 + 4
+            let span = (x - half) ... (x + half)
+            var level = 0
+            while !free(level, span) { level += 1 }
+            occupy(level, span)
+            node.setPinTagLevel(level)
+            if level == 0 { levelZero.append(node.pinX) }
+        }
+        return levelZero
     }
 
     /// Seconds left to hold the flight still for a CI screenshot.
@@ -605,6 +715,7 @@ final class FlightScene: SKScene {
             aircraft.zRotation = CGFloat(state.pitch)
             updateShadow(x: state.x, altitude: state.y, hidden: false)
             placePlanningCamera()
+            showGhosts(planning: true)
             return
         }
         let replayed = isReplaying ? replayFrame() : nil
@@ -650,6 +761,7 @@ final class FlightScene: SKScene {
             updateScenery()
         }
         showGuessFlag(model?.guess)
+        showGhosts(planning: false)
         // The feet readout: hidden under the end card, which shows the
         // numbers, and in the replay where it would sit on the angle wedge.
         var endCardUp = false

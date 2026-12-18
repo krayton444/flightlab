@@ -78,10 +78,8 @@ struct ReplayControls: View {
     }
 
     private var flyAgain: some View {
-        BigButton(title: "Fly again", systemImage: "arrow.counterclockwise") {
-            model.plan()
-        }
-        .fixedSize()
+        NextTurnButton(model: model)
+            .fixedSize()
     }
 }
 

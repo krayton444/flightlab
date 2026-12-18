@@ -52,6 +52,12 @@ point drawn on the same axis in the replay.
 Levels 1 and 2 are now playable. **Stop here and watch him play before building
 anything else.** Everything past this point is a guess until then.
 
+## Between M4 and M5 — Players and ghosts
+
+Asked for by the owner after the first playtest: one to four players taking
+turns, each racing the others' best flights as ghosts (see SPEC). Game rules
+in `Sources/FlightGame/Players.swift`, tested on the command line.
+
 ## M5 — The builder
 
 Part placement with snapping. The nine kinds in `Catalog.PartKind`. Remove-part
