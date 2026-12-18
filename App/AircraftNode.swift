@@ -224,7 +224,7 @@ final class AircraftNode: SKNode {
             parts.append(.init(node: piece([tail.node], centreX: cx, centreY: cy),
                                centreX: cx - cgX, centreY: cy - cgY,
                                halfLength: 0.08, halfHeight: 0.085,
-                               kickX: -0.05, kickY: 0.38, spin: -12))
+                               kickX: -0.15, kickY: 0.38, spin: -12))
         }
 
         // Splinters off the wing and the nose.

@@ -101,23 +101,26 @@ final class DemoDirector {
                 Step(name: "done", isReady: wait(8)) { _ in }
             ]
         case "crash":
-            // Nose it into the ground hard enough to break it up, then watch
-            // the breakup back at quarter speed, stopping on a few moments,
-            // scrub back to before the impact, and fly again.
+            // Nose it into the ground hard enough to break it up, look at the
+            // wreck, then watch the breakup back at quarter speed, stopping
+            // on a few moments, scrub back to before the impact, and fly
+            // again. Each moment is held for several seconds because the
+            // simulator's screenshots lag while it is recording video.
             let impact = { (d: DemoDirector) in d.model?.scene.recordingDuration ?? 0 }
             let at = { (offset: Double) -> (DemoDirector) -> Void in
                 { (d: DemoDirector) -> Void in
                     if let model = d.model { model.replayTime = impact(d) + offset }
                 }
             }
+            let hold = 10.0
             return [
                 Step(name: "launch push", isReady: wait(1.5)) { $0.model?.launch(autopilot: pushIn) },
-                Step(name: "live breakup", isReady: afterEnd(0.2)) { d in
+                Step(name: "live crash", isReady: afterEnd(0.1)) { d in
                     let broke = d.model?.scene.brokeUp ?? false
-                    d.write("broke up: \(broke)")
+                    d.write(broke ? "it broke up" : "it did not break up")
                 },
-                Step(name: "live pieces at rest", isReady: afterEnd(2.5)) { _ in },
-                Step(name: "replay from 0.4 s before impact", isReady: afterEnd(4)) { d in
+                Step(name: "live wreck at rest", isReady: afterEnd(4)) { _ in },
+                Step(name: "replay from 0.4 s before impact", isReady: afterEnd(4 + hold)) { d in
                     d.model?.openReplay()
                     at(-0.4)(d)
                 },
@@ -127,15 +130,14 @@ final class DemoDirector {
                     d.model?.isReplayPlaying = false
                     at(0.12)(d)
                 },
-                Step(name: "scrub to 0.45 s after impact", isReady: wait(6), action: at(0.45)),
-                Step(name: "scrub to 1.8 s after impact, at rest", isReady: wait(6), action: at(1.8)),
-                Step(name: "scrub back to 0.1 s before impact", isReady: wait(6), action: at(-0.1)),
-                Step(name: "fly again", isReady: wait(6)) { d in
+                Step(name: "scrub to 0.45 s after impact", isReady: wait(hold), action: at(0.45)),
+                Step(name: "scrub to 1.8 s after impact, at rest", isReady: wait(hold), action: at(1.8)),
+                Step(name: "scrub back to 0.1 s before impact", isReady: wait(hold), action: at(-0.1)),
+                Step(name: "fly again", isReady: wait(hold)) { d in
                     d.model?.closeReplay()
                     d.model?.launch(autopilot: gentle)
                 },
-                Step(name: "flying again", isReady: wait(1.5)) { _ in },
-                Step(name: "done", isReady: wait(3)) { _ in }
+                Step(name: "done", isReady: wait(hold)) { _ in }
             ]
         default:
             return [

@@ -59,6 +59,9 @@ final class FlightScene: SKScene {
     /// How far the replay camera pulls back once the pieces fly, so they all
     /// stay in view.
     static let debrisReplayZoom: CGFloat = 0.6
+    /// In the live view the camera moves in on the wreck, so the pieces are
+    /// big enough to see behind the Crashed card.
+    static let debrisLiveZoom: CGFloat = 0.6
 
     // Stall speed of the wing, for the speed meter's warning band.
     private lazy var stallSpeed: Double = {
@@ -175,6 +178,7 @@ final class FlightScene: SKScene {
         brokeUp = false
         sinceImpact = 0
         aircraft.isHidden = false
+        cameraNode.setScale(1)
     }
 
     override func update(_ currentTime: TimeInterval) {
@@ -282,9 +286,11 @@ final class FlightScene: SKScene {
         replayOverlay.isHidden = !isReplaying || showDebris
 
         if isReplaying && !cameraNode.hasActions() {
-            let pull = showDebris ? min(1, debrisTime / 0.5) : 0
-            let eased = CGFloat(pull * pull * (3 - 2 * pull))
-            cameraNode.setScale(Self.replayZoom + (Self.debrisReplayZoom - Self.replayZoom) * eased)
+            let pull = Self.smoothstep(showDebris ? debrisTime / 0.5 : 0)
+            cameraNode.setScale(Self.replayZoom + (Self.debrisReplayZoom - Self.replayZoom) * pull)
+        } else if !isReplaying && showDebris {
+            let pull = Self.smoothstep(debrisTime / 0.6)
+            cameraNode.setScale(1 + (Self.debrisLiveZoom - 1) * pull)
         }
         followCamera(target: showDebris ? (debris.focus(at: debrisTime) ?? position) : position)
 
@@ -295,6 +301,11 @@ final class FlightScene: SKScene {
         }
 
         hud.update(altitude: max(shownState.y, 0), speed: shownState.speed, stick: shownStick)
+    }
+
+    private static func smoothstep(_ x: Double) -> CGFloat {
+        let t = min(1, max(0, x))
+        return CGFloat(t * t * (3 - 2 * t))
     }
 
     private func followCamera(target: CGPoint) {
