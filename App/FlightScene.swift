@@ -421,8 +421,11 @@ final class FlightScene: SKScene {
         }
         // A pole's tag right by the flag would sit under the flag's own.
         let flagX: CGFloat? = guessFlag.isHidden ? nil : guessFlag.position.x
+        let pinTags = layoutPinTags(zoom: zoom, flagX: flagX)
         for pole in rulerPoles {
-            pole.crowded = flagX.map { abs(pole.position.x - $0) / zoom < 48 } ?? false
+            let nearFlag = flagX.map { abs(pole.position.x - $0) / zoom < 48 } ?? false
+            let nearPin = pinTags.contains { abs(pole.position.x - $0) / zoom < 52 }
+            pole.crowded = nearFlag || nearPin
         }
     }
 
@@ -562,12 +565,8 @@ final class FlightScene: SKScene {
     /// The ghosts to race on the next throw. Set on the planning screen.
     func setGhosts(_ ghosts: [Ghost]) {
         ghostLayer.removeAllChildren()
-        // Pins whose distance tags would overlap stack upwards.
-        var placed: [Double] = []
         ghostNodes = ghosts.map { ghost in
-            let near = placed.filter { abs($0 - ghost.run.distance) < 40 }.count
-            placed.append(ghost.run.distance)
-            let node = GhostNode(run: ghost.run, colour: ghost.colour, label: ghost.label, stackIndex: near)
+            let node = GhostNode(run: ghost.run, colour: ghost.colour, label: ghost.label)
             ghostLayer.addChild(node)
             return node
         }
@@ -587,7 +586,52 @@ final class FlightScene: SKScene {
         ghostLayer.isHidden = isReplaying
         guard !isReplaying else { return }
         let scale = cameraNode.xScale
-        for node in ghostNodes { node.show(time: planning ? nil : ghostClock, scale: scale) }
+        if planning {
+            for node in ghostNodes { node.show(time: nil, scale: scale) }
+            return
+        }
+        // What's on screen, inside the safe area and a little in from it.
+        let c = cameraNode.position
+        let margin: CGFloat = 28
+        let visible = CGRect(
+            x: c.x + (-size.width / 2 + safeInsets.left + margin) * scale,
+            y: c.y + (-size.height / 2 + safeInsets.bottom + margin) * scale,
+            width: max(size.width - safeInsets.left - safeInsets.right - 2 * margin, 1) * scale,
+            height: max(size.height - safeInsets.top - safeInsets.bottom - 2 * margin, 1) * scale)
+        for node in ghostNodes { node.show(time: ghostClock, scale: scale, visible: visible) }
+    }
+
+    /// Planning view: the ghosts' distance tags go up a level where they
+    /// would overlap each other or his flag's tag, and a ruler pole's tag
+    /// gives way to a ghost's beside it. Screen points throughout.
+    private func layoutPinTags(zoom: CGFloat, flagX: CGFloat?) -> [CGFloat] {
+        // Taken stretches across the screen at each level.
+        var taken: [[ClosedRange<CGFloat>]] = []
+        func occupy(_ level: Int, _ span: ClosedRange<CGFloat>) {
+            while taken.count <= level { taken.append([]) }
+            taken[level].append(span)
+        }
+        func free(_ level: Int, _ span: ClosedRange<CGFloat>) -> Bool {
+            level >= taken.count || !taken[level].contains { $0.overlaps(span) }
+        }
+        if let flagX {
+            // The flag's tag sits about as high as levels 0 and 1.
+            let x = flagX / zoom
+            occupy(0, (x - 45) ... (x + 45))
+            occupy(1, (x - 45) ... (x + 45))
+        }
+        var levelZero: [CGFloat] = []
+        for node in ghostNodes.sorted(by: { $0.pinX < $1.pinX }) {
+            let x = node.pinX / zoom
+            let half = node.pinTagWidth / 2 + 4
+            let span = (x - half) ... (x + half)
+            var level = 0
+            while !free(level, span) { level += 1 }
+            occupy(level, span)
+            node.setPinTagLevel(level)
+            if level == 0 { levelZero.append(node.pinX) }
+        }
+        return levelZero
     }
 
     /// Seconds left to hold the flight still for a CI screenshot.

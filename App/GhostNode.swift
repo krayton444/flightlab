@@ -9,21 +9,24 @@ final class GhostNode: SKNode {
     let run: GhostRun
     private let colour: SKColor
     private let glider = SKNode()
+    /// A soft disc behind the glider, screen-sized, so it can be found when
+    /// the camera is pulled back and the glider is small.
+    private let halo = SKShapeNode(circleOfRadius: 18)
+    /// At the edge of the screen, pointing at the ghost when it's out of
+    /// view: ahead, behind, above or below.
+    private let pointer = SKNode()
     private let tag: TagNode
     private let pathLine = SKShapeNode()
     private let pin = SKNode()
     private let pinPole: SKSpriteNode
     private let pinTag: TagNode
     private var drawnLineScale: CGFloat = 0
-    /// Stacks pin tags when several ghosts land close together.
-    let stackIndex: Int
 
     /// `label` goes on the tag over the glider: the player's colour name,
     /// or "Your best" when he's playing alone.
-    init(run: GhostRun, colour: SKColor, label: String, stackIndex: Int) {
+    init(run: GhostRun, colour: SKColor, label: String) {
         self.run = run
         self.colour = colour
-        self.stackIndex = stackIndex
         tag = TagNode(fontSize: 13, colour: colour.withAlphaComponent(0.85))
         pinTag = TagNode(fontSize: 13, colour: colour.withAlphaComponent(0.9))
         pinPole = SKSpriteNode(color: colour, size: CGSize(width: 4, height: 40))
@@ -38,10 +41,32 @@ final class GhostNode: SKNode {
         pathLine.zPosition = 0
         addChild(pathLine)
 
+        halo.fillColor = colour.withAlphaComponent(0.3)
+        halo.strokeColor = .clear
+        halo.zPosition = 1.5
+        addChild(halo)
         glider.addChild(Self.silhouette(colour: colour))
-        glider.alpha = 0.55
+        glider.alpha = 0.6
         glider.zPosition = 2
         addChild(glider)
+
+        let disc = SKShapeNode(circleOfRadius: 13)
+        disc.fillColor = colour
+        disc.strokeColor = .white
+        disc.lineWidth = 2
+        pointer.addChild(disc)
+        let arrow = CGMutablePath()
+        arrow.move(to: CGPoint(x: 8, y: 0))
+        arrow.addLine(to: CGPoint(x: -4, y: 6))
+        arrow.addLine(to: CGPoint(x: -4, y: -6))
+        arrow.closeSubpath()
+        let head = SKShapeNode(path: arrow)
+        head.fillColor = .white
+        head.strokeColor = .clear
+        pointer.addChild(head)
+        pointer.zPosition = 4
+        pointer.isHidden = true
+        addChild(pointer)
         tag.text = label
         tag.zPosition = 3
         addChild(tag)
@@ -55,7 +80,7 @@ final class GhostNode: SKNode {
         knob.position = CGPoint(x: 0, y: 40)
         pin.addChild(knob)
         pinTag.text = FeetText.feet(run.distance)
-        pinTag.position = CGPoint(x: 0, y: 48 + CGFloat(stackIndex) * 26)
+        pinTag.position = CGPoint(x: 0, y: Self.tagLevelY(0))
         pin.addChild(pinTag)
         pin.position = Units.point(x: run.distance, y: 0)
         pin.zPosition = 1
@@ -66,11 +91,27 @@ final class GhostNode: SKNode {
         fatalError("init(coder:) is not used")
     }
 
+    /// Screen points above the ground for a distance tag at `level`: pin
+    /// tags that would overlap each other or his flag's go up a level.
+    static func tagLevelY(_ level: Int) -> CGFloat { 48 + CGFloat(level) * 26 }
+    static let tagLevelHeight: CGFloat = 26
+
+    /// Where the pin stands, in world points.
+    var pinX: CGFloat { pin.position.x }
+    /// The pin tag's width on screen.
+    var pinTagWidth: CGFloat { pinTag.size.width }
+
+    func setPinTagLevel(_ level: Int) {
+        pinTag.position = CGPoint(x: 0, y: Self.tagLevelY(level))
+    }
+
     /// The glider in flight: at `time` seconds after its throw, with the tag
     /// and line sized for the camera's `scale` so they stay the same on
-    /// screen. In the planning view there is no glider, only the path and
+    /// screen. `visible` is the part of the world on screen, inside the safe
+    /// area; when the ghost is outside it, a pointer at the edge shows which
+    /// way it is. In the planning view there is no glider, only the path and
     /// the pin with its distance.
-    func show(time: Double?, scale: CGFloat) {
+    func show(time: Double?, scale: CGFloat, visible: CGRect = .null) {
         if abs(drawnLineScale - scale) > 0.01 * scale {
             drawnLineScale = scale
             pathLine.lineWidth = 3 * scale
@@ -79,16 +120,36 @@ final class GhostNode: SKNode {
         pinTag.isHidden = time != nil
         guard let time, let pose = run.pose(at: time) else {
             glider.isHidden = true
+            halo.isHidden = true
             tag.isHidden = true
+            pointer.isHidden = true
             return
         }
         glider.isHidden = false
+        halo.isHidden = false
         tag.isHidden = false
         let at = Units.point(x: pose.x, y: max(pose.y, 0))
         glider.position = at
         glider.zRotation = CGFloat(pose.pitch)
+        halo.position = at
+        halo.setScale(scale)
         tag.setScale(scale)
-        tag.position = CGPoint(x: at.x, y: at.y + 22 * scale)
+
+        guard !visible.isNull, !visible.contains(at) else {
+            pointer.isHidden = true
+            tag.position = CGPoint(x: at.x, y: at.y + 22 * scale)
+            return
+        }
+        let edge = CGPoint(x: min(max(at.x, visible.minX), visible.maxX),
+                           y: min(max(at.y, visible.minY), visible.maxY))
+        pointer.isHidden = false
+        pointer.position = edge
+        pointer.setScale(scale)
+        pointer.zRotation = atan2(at.y - edge.y, at.x - edge.x)
+        // The name goes on the inside of the pointer, clear of the edge.
+        let below = edge.y >= visible.maxY - 1
+        tag.position = CGPoint(x: min(max(edge.x, visible.minX + 30 * scale), visible.maxX - 30 * scale),
+                               y: edge.y + (below ? -40 : 16) * scale)
     }
 
     /// A flat side-on glider shape, about the size of the real one, origin
