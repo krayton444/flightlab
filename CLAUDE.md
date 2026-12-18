@@ -42,7 +42,7 @@ These exist because the game fails at its purpose without them.
 5. **Meters, not numbers, in the child-facing UI.** Static margin is a
    red-to-green bar. A figure like "11.4%" may appear in an optional detail
    panel; it must never be the primary readout. The one exception, at
-   Creighton's ask (Dec 18): how far it has flown and how high it is are
+   the owner's ask (Dec 18): how far it has flown and how high it is are
    shown in feet beside the meters, and the end card gives distance flown,
    best and how far off the guess was, in feet. The bars stay; the feet are
    in addition.
