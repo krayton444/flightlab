@@ -109,6 +109,34 @@ final class PlayersTests: XCTestCase {
         XCTAssertEqual(match.leaders, [1, 2])
     }
 
+    func testRoundWinnerIsTheFarthestFlightOfThatRound() {
+        var match = Match(playerCount: 2)
+        match.record(run(400))
+        match.passTurn()
+        match.record(run(100))
+        XCTAssertEqual(match.roundLeaders, [0])
+        match.passTurn()
+        XCTAssertEqual(match.round, 2)
+        XCTAssertEqual(match.roundLeaders, [])
+        match.record(run(150))
+        match.passTurn()
+        match.record(run(300))
+        // Green flew farthest this round; Blue still has the best flight.
+        XCTAssertEqual(match.roundLeaders, [1])
+        XCTAssertEqual(match.leaders, [0])
+    }
+
+    func testColourCycleReachesEveryFreeColour() {
+        var match = Match(playerCount: 3)   // blue, green, purple
+        var seen: Set<PlayerColour> = [match.players[0].colour]
+        for _ in 0 ..< PlayerColour.allCases.count {
+            match.cycleColour(of: 0)
+            seen.insert(match.players[0].colour)
+        }
+        let free = Set(PlayerColour.allCases).subtracting([match.players[1].colour, match.players[2].colour])
+        XCTAssertEqual(seen, free)
+    }
+
     func testColourCycleSkipsTakenColours() {
         var match = Match(playerCount: 2)   // blue, green
         match.cycleColour(of: 0)
