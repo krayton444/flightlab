@@ -66,7 +66,7 @@ jobs:
       - name: Scripted flights (M1)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m1 58 artifacts
       - name: Scripted stall and replay (M2)
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 80 artifacts
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 110 artifacts
       - name: Screenshot previews in the log
         if: always()
         run: ci/previews.sh artifacts

@@ -21,13 +21,20 @@ final class ReplayOverlayNode: SKNode {
     static let nearStallOrange = SKColor(red: 1.0, green: 0.60, blue: 0.10, alpha: 1)
 
     /// Arrow lengths. One scale for every force, so lift against weight and
-    /// lift against drag are true ratios. 15 N of weight draws as about a metre.
-    static let metresPerNewton = 0.07
-    static let metresPerMetrePerSecond = 0.1
+    /// lift against drag are true ratios. The glider's weight draws a little
+    /// shorter than its fuselage.
+    static let metresPerNewton = 0.04
+    static let metresPerMetrePerSecond = 0.06
+    static let wedgeRadius = 0.7
+
+    /// Widths are given in screen points and converted to world points at the
+    /// replay zoom, so lines stay the same thickness however far we zoom.
+    static func screen(_ points: CGFloat) -> CGFloat { points * FlightScene.replayZoom }
 
     private let airframe: Airframe
     private let chordLine = SKShapeNode()
     private let angleWedge = SKShapeNode()
+    private let angleLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private let velocityArrow = SKShapeNode()
     private let weightArrow = SKShapeNode()
     private var liftArrows: [String: SKShapeNode] = [:]
@@ -42,9 +49,17 @@ final class ReplayOverlayNode: SKNode {
         addChild(angleWedge)
 
         chordLine.strokeColor = Self.chordColour
-        chordLine.lineWidth = 2
+        chordLine.lineWidth = Self.screen(3)
         chordLine.zPosition = 1
         addChild(chordLine)
+
+        // Rasterised large and scaled down, so it stays sharp when zoomed.
+        angleLabel.fontSize = 72
+        angleLabel.setScale(Self.screen(26) / 72)
+        angleLabel.verticalAlignmentMode = .center
+        angleLabel.horizontalAlignmentMode = .center
+        angleLabel.zPosition = 5
+        addChild(angleLabel)
 
         for panel in airframe.panels where panel.role != .body {
             liftArrows[panel.id] = arrowNode(Self.liftColour)
@@ -57,7 +72,7 @@ final class ReplayOverlayNode: SKNode {
 
         velocityArrow.fillColor = Self.velocityColour
         velocityArrow.strokeColor = SKColor(white: 0.2, alpha: 0.8)
-        velocityArrow.lineWidth = 1
+        velocityArrow.lineWidth = Self.screen(1.5)
         velocityArrow.zPosition = 4
         addChild(velocityArrow)
     }
@@ -95,9 +110,9 @@ final class ReplayOverlayNode: SKNode {
 
             if panel.role != .body {
                 liftArrows[panel.id]?.path = Self.arrow(
-                    from: at, angle: flow + .pi / 2, length: Units.points(d.lift * Self.metresPerNewton), width: 7)
+                    from: at, angle: flow + .pi / 2, length: Units.points(d.lift * Self.metresPerNewton), width: Self.screen(9))
                 dragArrows[panel.id]?.path = Self.arrow(
-                    from: at, angle: flow + .pi, length: Units.points(d.drag * Self.metresPerNewton), width: 6)
+                    from: at, angle: flow + .pi, length: Units.points(d.drag * Self.metresPerNewton), width: Self.screen(8))
             }
 
             guard panel.role == .wing else { continue }
@@ -105,35 +120,45 @@ final class ReplayOverlayNode: SKNode {
             // Chord line through the wing, well past both edges.
             let chordAngle = pitch + panel.incidence
             let dir = CGVector(dx: cos(chordAngle), dy: sin(chordAngle))
-            let reach = Units.points(0.9)
+            let reach = Units.points(0.8)
             let chord = CGMutablePath()
             chord.move(to: CGPoint(x: at.x - dir.dx * reach, y: at.y - dir.dy * reach))
             chord.addLine(to: CGPoint(x: at.x + dir.dx * reach, y: at.y + dir.dy * reach))
-            chordLine.path = chord.copy(dashingWithPhase: 0, lengths: [10, 6])
+            chordLine.path = chord.copy(dashingWithPhase: 0, lengths: [Self.screen(14), Self.screen(8)])
 
             // Where the air is going relative to the wing, and the angle from
             // that to the chord: angle of attack, drawn as an angle.
             velocityArrow.path = Self.arrow(
                 from: at, angle: flow,
-                length: Units.points(d.localSpeed * Self.metresPerMetrePerSecond), width: 6)
+                length: Units.points(d.localSpeed * Self.metresPerMetrePerSecond), width: Self.screen(9))
 
             var alpha = d.angleOfAttack.truncatingRemainder(dividingBy: 2 * .pi)
             if alpha > .pi { alpha -= 2 * .pi }
             if alpha < -.pi { alpha += 2 * .pi }
             let wedge = CGMutablePath()
             wedge.move(to: at)
-            wedge.addArc(center: at, radius: Units.points(0.55),
+            wedge.addArc(center: at, radius: Units.points(Self.wedgeRadius),
                          startAngle: CGFloat(flow), endAngle: CGFloat(flow + alpha),
                          clockwise: alpha < 0)
             wedge.closeSubpath()
             angleWedge.path = wedge
-            angleWedge.fillColor = Self.wedgeColour(alpha: abs(alpha), stallAngle: panel.stallAngle,
-                                                    severity: d.stallSeverity).withAlphaComponent(0.6)
+            let colour = Self.wedgeColour(alpha: abs(alpha), stallAngle: panel.stallAngle,
+                                          severity: d.stallSeverity)
+            angleWedge.fillColor = colour.withAlphaComponent(0.7)
+
+            // The number, out past the wedge, so "angle of attack" is a thing
+            // you can read off as well as see.
+            let mid = flow + alpha / 2
+            let labelRadius = Units.points(Self.wedgeRadius + 0.3)
+            angleLabel.position = CGPoint(x: at.x + CGFloat(cos(mid)) * labelRadius,
+                                          y: at.y + CGFloat(sin(mid)) * labelRadius)
+            angleLabel.text = "\(Int((alpha * 180 / .pi).rounded()))°"
+            angleLabel.fontColor = colour.mixed(with: .black, amount: 0.25)
         }
 
         let weight = airframe.mass * Physics.gravity
         weightArrow.path = Self.arrow(from: cg, angle: -.pi / 2,
-                                      length: Units.points(weight * Self.metresPerNewton), width: 7)
+                                      length: Units.points(weight * Self.metresPerNewton), width: Self.screen(9))
     }
 
     /// Green while the flow is well attached, orange approaching the break,

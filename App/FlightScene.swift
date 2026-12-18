@@ -292,7 +292,7 @@ final class FlightScene: SKScene {
 
     // MARK: - Replay
 
-    static let replayZoom: CGFloat = 0.5
+    static let replayZoom: CGFloat = 0.3
 
     var recordingDuration: Double { recording.last?.time ?? 0 }
 
@@ -379,12 +379,12 @@ final class FlightScene: SKScene {
         }
         let base = SKShapeNode(path: plain)
         base.strokeColor = SKColor(white: 1, alpha: 0.55)
-        base.lineWidth = 3
+        base.lineWidth = 6 * Self.replayZoom
         base.lineCap = .round
         flightPath.addChild(base)
         let red = SKShapeNode(path: stalled)
         red.strokeColor = ReplayOverlayNode.stallRed
-        red.lineWidth = 5
+        red.lineWidth = 10 * Self.replayZoom
         red.lineCap = .round
         flightPath.addChild(red)
     }
