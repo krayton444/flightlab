@@ -62,6 +62,15 @@ done
 
 kill -INT "$RECORDER" || true
 wait "$RECORDER" || true
+
+# The simulator saves screenshots the way the device is built, upright. With
+# the interface turned to landscape right (camera cutout on the left), turn
+# the pictures a quarter anticlockwise so they read the way the screen does.
+if [ "$ORIENTATION" = landscape ]; then
+  for png in "$OUT"/screenshots/*.png; do
+    [ -e "$png" ] && sips -r 270 "$png" >/dev/null
+  done
+fi
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
 
 cp "$DATA/Documents/"* "$OUT/" 2>/dev/null || true

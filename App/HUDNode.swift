@@ -40,6 +40,10 @@ final class HUDNode: SKNode {
     ///   - safe: the safe-area insets, in points.
     ///   - avoiding: frames of overlays in view coordinates (origin top left,
     ///     y down), which is what SwiftUI reports.
+    /// The height and speed meters with their titles, in view coordinates
+    /// (origin top left), as last laid out.
+    private(set) var leftBlock: CGRect = .zero
+
     func layout(in size: CGSize, safe: UIEdgeInsets, avoiding obstacles: [CGRect]) {
         let margin: CGFloat = 16
         // Room the labels need: "nose up" above the stick, the meter titles
@@ -85,6 +89,9 @@ final class HUDNode: SKNode {
 
         // To scene coordinates: origin at the centre, y up.
         let centreY = top + labelAbove + barHeight / 2
+        leftBlock = CGRect(x: leftSpan.lowerBound, y: top,
+                           width: leftSpan.upperBound - leftSpan.lowerBound,
+                           height: labelAbove + barHeight + labelBelow)
         let y = size.height / 2 - centreY
         altitudeBar.position = CGPoint(x: altitudeX - size.width / 2, y: y)
         speedBar.position = CGPoint(x: speedX - size.width / 2, y: y)

@@ -37,13 +37,17 @@ final class FlightScene: SKScene {
 
     // Nodes
     private let cameraNode = SKCameraNode()
-    /// Child of the camera that cancels its zoom, so screen-space things
-    /// (sky, HUD) stay put when the camera scales.
+    /// Child of the camera, for screen-space things (sky, HUD). A camera's
+    /// children are drawn in its viewport, so its zoom doesn't reach them.
     private let screenNode = SKNode()
     private let sky = SKSpriteNode()
     private let hud = HUDNode()
     private let scenery = SceneryNode()
     private let trail = SKShapeNode()
+    /// The glider's shadow on the ground, straight below it. Dark and wide
+    /// near the ground, small and faint high up, so he can read his height
+    /// off the grass without looking at a meter.
+    private let shadow = SKShapeNode(ellipseOf: CGSize(width: Units.points(1.1), height: Units.points(0.16)))
     private var trailPoints: [CGPoint] = []
     private lazy var aircraft = AircraftNode(airframe: airframe)
     private lazy var replayOverlay = ReplayOverlayNode(airframe: airframe)
@@ -62,6 +66,21 @@ final class FlightScene: SKScene {
     /// In the live view the camera moves in on the wreck, so the pieces are
     /// big enough to see behind the Crashed card.
     static let debrisLiveZoom: CGFloat = 0.6
+
+    // Live camera. High up the camera pulls back so the ground, the trees and
+    // the house stay in view under the glider and its height reads against
+    // things of a known size. It never pulls back so far that the glider is
+    // too small to see its pitch: at 4 the 1 m glider is 25 points.
+    static let maxLiveZoom: CGFloat = 4.0
+    /// Seconds for the live zoom to settle; slow enough not to swim.
+    static let liveZoomLag = 0.9
+    /// Where the glider sits when the camera is pulled back: this fraction of
+    /// the screen height above the centre, leaving most of the screen for
+    /// the ground below it.
+    static let liveHighOffset: CGFloat = 0.3
+    private(set) var liveZoom: CGFloat = 1
+    private var zoomAtImpact: CGFloat = 1
+    private var frameDT = 0.0
 
     // Stall speed of the wing, for the speed meter's warning band.
     private lazy var stallSpeed: Double = {
@@ -117,6 +136,12 @@ final class FlightScene: SKScene {
         scenery.zPosition = -10
         addChild(scenery)
         addChild(SceneryNode.makeCliff(top: Self.launchAltitude))
+        addChild(SceneryNode.makeLandmarks())
+
+        shadow.fillColor = SKColor(red: 0.10, green: 0.22, blue: 0.08, alpha: 1)
+        shadow.strokeColor = .clear
+        shadow.zPosition = 3
+        addChild(shadow)
 
         trail.strokeColor = SKColor(white: 1, alpha: 0.55)
         trail.lineWidth = 2
@@ -144,7 +169,10 @@ final class FlightScene: SKScene {
 
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
-        if isSetUp { layoutScreen() }
+        if isSetUp {
+            layoutScreen()
+            if !isRunning && !isReplaying && lastFrame == nil { snapLiveZoom() }
+        }
     }
 
     private func layoutScreen() {
@@ -206,14 +234,38 @@ final class FlightScene: SKScene {
         brokeUp = false
         sinceImpact = 0
         aircraft.isHidden = false
-        cameraNode.setScale(1)
+        snapLiveZoom()
+    }
+
+    /// How far the live camera wants to pull back at this height: enough that
+    /// the ground stays on screen below the glider, up to `maxLiveZoom`.
+    func targetLiveZoom(altitude: Double) -> CGFloat {
+        let usable = max(size.height - safeInsets.top - safeInsets.bottom, 1)
+        // Glider at `liveRaise` above centre, ground 2 m clear of the
+        // bottom edge of the safe area.
+        let needed = Units.points(max(altitude, 0) + 2) / (usable * (0.5 + liveRaise))
+        return min(Self.maxLiveZoom, max(1, needed))
+    }
+
+    private func snapLiveZoom() {
+        liveZoom = targetLiveZoom(altitude: state.y)
+        cameraNode.setScale(liveZoom)
     }
 
     override func update(_ currentTime: TimeInterval) {
         let dt = lastUpdateTime.map { min(max(currentTime - $0, 0), 1.0 / 15.0) } ?? 0
         lastUpdateTime = currentTime
+        frameDT = dt
 
         model?.demo?.tick(dt)
+        if demoHold > 0 {
+            // CI only: the simulator's screenshots run seconds behind while
+            // it records video, so the demo freezes the flight on a moment
+            // until the screenshot has caught it.
+            demoHold -= dt
+            render()
+            return
+        }
         if brokeUp && !isReplaying {
             sinceImpact += dt
         }
@@ -224,6 +276,9 @@ final class FlightScene: SKScene {
         }
         render()
     }
+
+    /// Seconds left to hold the flight still for a CI screenshot.
+    var demoHold = 0.0
 
     private func advance(by dt: Double) {
         accumulator += dt
@@ -271,6 +326,7 @@ final class FlightScene: SKScene {
         debris.breakApart(aircraft.breakupParts(), impact: impact)
         brokeUp = true
         sinceImpact = 0
+        zoomAtImpact = liveZoom
     }
 
     private func endFlight(_ outcome: GameModel.Outcome) {
@@ -319,9 +375,16 @@ final class FlightScene: SKScene {
             cameraNode.setScale(zoom + (zoom * Self.debrisReplayPullBack - zoom) * pull)
         } else if !isReplaying && showDebris {
             let pull = Self.smoothstep(debrisTime / 0.6)
-            cameraNode.setScale(1 + (Self.debrisLiveZoom - 1) * pull)
+            cameraNode.setScale(zoomAtImpact + (Self.debrisLiveZoom - zoomAtImpact) * pull)
+        } else if !isReplaying {
+            let target = targetLiveZoom(altitude: shownState.y)
+            liveZoom += (target - liveZoom) * CGFloat(min(1, frameDT / Self.liveZoomLag))
+            cameraNode.setScale(liveZoom)
         }
         followCamera(target: showDebris ? (debris.focus(at: debrisTime) ?? position) : position)
+
+        updateShadow(x: shownState.x, altitude: max(shownState.y, 0), hidden: showDebris)
+        trail.lineWidth = 2 * cameraNode.xScale
 
         if !isReplaying && trailPoints.count > 1 {
             let path = CGMutablePath()
@@ -332,21 +395,46 @@ final class FlightScene: SKScene {
         hud.update(altitude: max(shownState.y, 0), speed: shownState.speed, stick: shownStick)
     }
 
+    private func updateShadow(x: Double, altitude: Double, hidden: Bool) {
+        shadow.isHidden = hidden
+        let h = CGFloat(altitude)
+        shadow.position = Units.point(x: x, y: 0.02)
+        shadow.setScale(max(0.3, 1 - h / 45))
+        shadow.alpha = 0.5 * max(0.12, 1 - h / 38)
+    }
+
     private static func smoothstep(_ x: Double) -> CGFloat {
         let t = min(1, max(0, x))
         return CGFloat(t * t * (3 - 2 * t))
     }
 
+    /// How far above centre the live glider rides, as a fraction of the
+    /// screen height: `liveHighOffset`, unless that would put it behind the
+    /// height and speed meters, as on an upright phone, where the glider
+    /// sits under them instead.
+    private var liveRaise: CGFloat {
+        let block = hud.leftBlock
+        guard size.height > 0, !block.isEmpty else { return Self.liveHighOffset }
+        let gliderX = size.width * (0.5 - Self.liveLead)
+        let halfGlider: CGFloat = 40   // the glider and its trail's last stretch
+        guard gliderX - halfGlider < block.maxX else { return Self.liveHighOffset }
+        let clear = (size.height / 2 - block.maxY - 24) / size.height
+        return max(0, min(Self.liveHighOffset, clear))
+    }
+    static let liveLead: CGFloat = 0.15
+
     private func followCamera(target: CGPoint) {
         let scale = cameraNode.xScale
-        screenNode.setScale(1 / scale)
         // Plane a little left of centre so there's room to see where it's going;
         // keep the ground in the bottom of the frame when it's low. In the
         // replay the arrows reach all round the plane, so centre it.
-        let lead: CGFloat = isReplaying ? 0 : 0.15
+        let lead: CGFloat = isReplaying ? 0 : Self.liveLead
         let x = target.x + size.width * lead * scale
         let lowest = size.height * 0.32 * scale
-        cameraNode.position = CGPoint(x: x, y: max(target.y, lowest))
+        // Live, the glider rides above the centre when it's high, so the
+        // ground below it stays in view.
+        let raise = isReplaying ? 0 : size.height * liveRaise * scale
+        cameraNode.position = CGPoint(x: x, y: max(target.y - raise, lowest))
 
         let halfWidth = Units.metres(size.width * 0.5 * scale)
         let cx = Units.metres(cameraNode.position.x)
@@ -441,7 +529,8 @@ final class FlightScene: SKScene {
         flightPath.isHidden = true
         replayOverlay.isHidden = true
         cameraNode.removeAllActions()
-        cameraNode.setScale(1)
+        liveZoom = targetLiveZoom(altitude: state.y)
+        cameraNode.setScale(liveZoom)
     }
 
     private func replayFrame() -> RecordedFrame? {
