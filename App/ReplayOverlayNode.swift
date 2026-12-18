@@ -37,6 +37,10 @@ final class ReplayOverlayNode: SKNode {
 
     func screen(_ points: CGFloat) -> CGFloat { points * zoom }
 
+    /// Screen furniture, in scene coordinates, that the angle number must
+    /// not sit on: the meters, the stick gauge, the key and the replay bar.
+    var avoid: [CGRect] = []
+
     private let airframe: Airframe
     private let chordLine = SKShapeNode()
     private let angleWedge = SKShapeNode()
@@ -206,9 +210,15 @@ final class ReplayOverlayNode: SKNode {
             // you can read off as well as see.
             let mid = flow + alpha / 2
             let labelRadius = Units.points(Self.wedgeRadius + 0.3)
+            angleLabel.text = "\(Int((alpha * 180 / .pi).rounded()))°"
             angleLabel.position = CGPoint(x: at.x + CGFloat(cos(mid)) * labelRadius,
                                           y: at.y + CGFloat(sin(mid)) * labelRadius)
-            angleLabel.text = "\(Int((alpha * 180 / .pi).rounded()))°"
+            // Behind the stick gauge or a meter, it goes to the other side of
+            // the wing instead.
+            if avoid.contains(where: { $0.intersects(angleLabel.frame) }) {
+                angleLabel.position = CGPoint(x: at.x - CGFloat(cos(mid)) * labelRadius,
+                                              y: at.y - CGFloat(sin(mid)) * labelRadius)
+            }
             angleLabel.fontColor = colour.mixed(with: .black, amount: 0.25)
         }
 

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// The rendering boundary. FlightCore works in SI metres; everything on
 /// screen is in points. Convert here and nowhere else.
@@ -17,5 +18,20 @@ enum Units {
 
     static func metres(_ points: CGFloat) -> Double {
         Double(points / pointsPerMetre)
+    }
+}
+
+/// What he reads: distances and altitudes in feet. The model stays in
+/// metres; this is the only place they turn into feet.
+enum FeetText {
+    /// "1,240 ft", rounded to `step` feet.
+    static func feet(_ metres: Double, step: Double = 1) -> String {
+        let feet = (Feet.fromMetres(metres) / step).rounded() * step
+        return label(feet: Int(feet))
+    }
+
+    /// "1,200 ft", for a number that is already in whole feet.
+    static func label(feet: Int) -> String {
+        "\(feet.formatted()) ft"
     }
 }

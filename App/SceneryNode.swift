@@ -10,6 +10,21 @@ final class SceneryNode: SKNode {
     static let groundColour = SKColor(red: 0.42, green: 0.66, blue: 0.30, alpha: 1)
 
     private var chunks: [Int: SKNode] = [:]
+    /// The distance tags on the red posts. They keep one size on screen, so
+    /// the scene sets their scale to the camera's.
+    private var postLabels: [TagNode] = []
+    private var postLabelScale: CGFloat = 1
+    /// Off in the planning view, where the posts are too small to see and
+    /// the planning ruler has its own.
+    var showsPostLabels = true {
+        didSet { for tag in postLabels { tag.isHidden = !showsPostLabels } }
+    }
+
+    func setPostLabelScale(_ scale: CGFloat) {
+        guard scale != postLabelScale else { return }
+        postLabelScale = scale
+        for tag in postLabels { tag.setScale(scale) }
+    }
 
     func update(visibleFrom minX: Double, to maxX: Double) {
         let first = Int((minX / Self.chunkWidth).rounded(.down)) - 1
@@ -23,6 +38,7 @@ final class SceneryNode: SKNode {
             chunk.removeFromParent()
             chunks[i] = nil
         }
+        postLabels.removeAll { $0.parent?.parent == nil }
     }
 
     private func makeChunk(_ index: Int) -> SKNode {
@@ -44,19 +60,32 @@ final class SceneryNode: SKNode {
         grass.zPosition = 1
         node.addChild(grass)
 
-        // A post every 10 m, a tall red one every 50 m: a ruler laid along the
-        // ground, so distance is something he can see rather than read.
-        var x = (x0 / 10).rounded(.up) * 10
-        while x < x0 + Self.chunkWidth {
-            let major = Int(x) % 50 == 0
+        // A post every 25 ft, a tall red one every 100 ft with its distance
+        // on it: a ruler laid along the ground, so distance is something he
+        // can see as well as read.
+        let step = Feet.toMetres(25)
+        var k = Int((x0 / step).rounded(.up))
+        while Double(k) * step < x0 + Self.chunkWidth {
+            let x = Double(k) * step
+            let major = k % 4 == 0
             let post = SKSpriteNode(
                 color: major ? SKColor(red: 0.85, green: 0.20, blue: 0.15, alpha: 1) : SKColor(white: 0.97, alpha: 1),
-                size: CGSize(width: Units.points(major ? 0.10 : 0.06), height: Units.points(major ? 1.6 : 0.8)))
+                size: CGSize(width: Units.points(major ? 0.07 : 0.06), height: Units.points(major ? 1.6 : 0.8)))
             post.anchorPoint = CGPoint(x: 0.5, y: 0)
             post.position = Units.point(x: x, y: 0)
             post.zPosition = 2
             node.addChild(post)
-            x += 10
+            if major && k > 0 {
+                let tag = TagNode(fontSize: 14)
+                tag.text = FeetText.label(feet: k * 25)
+                tag.position = Units.point(x: x, y: 1.6)
+                tag.zPosition = 2.5
+                tag.isHidden = !showsPostLabels
+                tag.setScale(postLabelScale)
+                node.addChild(tag)
+                postLabels.append(tag)
+            }
+            k += 1
         }
 
         for _ in 0..<3 {

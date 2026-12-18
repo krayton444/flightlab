@@ -2,54 +2,94 @@ import XCTest
 @testable import FlightGame
 
 final class PredictionTests: XCTestCase {
-    private let launch = PathPoint(x: 0, y: 30)
+    private let course = 0.0 ... 420.0
 
-    private func line(to landing: Double) -> PredictedPath {
-        var p = PredictedPath(start: launch)
-        p.extend(to: PathPoint(x: landing, y: 0))
-        return p
+    func testGuessSnapsToTenFeet() {
+        let g = LandingGuess(distance: 100, within: course)   // 328.08 ft
+        XCTAssertEqual(g.feet, 330, accuracy: 1e-9)
+        XCTAssertEqual(g.distance, 330 * 0.3048, accuracy: 1e-9)
     }
 
-    func testOnlyRunsForward() {
-        var p = PredictedPath(start: launch)
-        p.extend(to: PathPoint(x: 10, y: 28))
-        p.extend(to: PathPoint(x: 6, y: 40))      // backwards: ignored
-        p.extend(to: PathPoint(x: 10.2, y: 27))   // too close: ignored
-        p.extend(to: PathPoint(x: 20, y: -5))     // below ground: clamped
-        p.extend(to: PathPoint(x: 30, y: 4))      // already landed: ignored
-        XCTAssertEqual(p.points.map(\.x), [0, 10, 20])
-        XCTAssertEqual(p.end.y, 0)
-        XCTAssertTrue(p.hasLanded)
+    /// 10 ft, not 5: 102 m is 334.6 ft.
+    func testGuessSnapsToTheNearestTenNotFive() {
+        XCTAssertEqual(LandingGuess(distance: 102, within: course).feet, 330, accuracy: 1e-9)
+        XCTAssertEqual(LandingGuess(distance: 103, within: course).feet, 340, accuracy: 1e-9)
     }
 
-    func testLiftedInMidAirComesDownAtItsOwnSlope() {
-        var p = PredictedPath(start: launch)
-        p.extend(to: PathPoint(x: 100, y: 20))    // slope -0.1
-        p.finish()
-        XCTAssertEqual(p.end.y, 0)
-        XCTAssertEqual(p.end.x, 300, accuracy: 1e-9)
+    /// At either end the guess stops at the last 10 ft step on the course:
+    /// 420 m is 1,377.95 ft, so the far end is 1,370 ft.
+    func testGuessStaysOnTheCourse() {
+        XCTAssertEqual(LandingGuess(distance: -15, within: course).distance, 0)
+        let far = LandingGuess(distance: 900, within: course)
+        XCTAssertEqual(far.feet, 1370, accuracy: 1e-9)
+        XCTAssertLessThanOrEqual(far.distance, 420)
+        XCTAssertEqual(LandingGuess(distance: 419.9, within: course).feet, 1370, accuracy: 1e-9)
     }
 
-    func testLevelOrClimbingLineStillComesDown() {
-        var p = PredictedPath(start: launch)
-        p.extend(to: PathPoint(x: 50, y: 35))
-        p.finish()
-        XCTAssertEqual(p.end.x, 50 + 35 / 0.08, accuracy: 1e-9)
+    func testEveryGuessIsAWholeTenFeet() {
+        for metres in stride(from: -20.0, through: 440, by: 0.37) {
+            let feet = LandingGuess(distance: metres, within: course).feet
+            XCTAssertEqual(feet / 10, (feet / 10).rounded(), accuracy: 1e-9, "at \(metres) m")
+        }
     }
 
-    func testTooShortIsNotAPrediction() {
-        var p = PredictedPath(start: launch)
-        p.extend(to: PathPoint(x: 3, y: 30))
-        XCTAssertFalse(p.isUsable)
-        p.extend(to: PathPoint(x: 8, y: 30))
-        XCTAssertTrue(p.isUsable)
+    func testFeetRoundTrip() {
+        XCTAssertEqual(Feet.fromMetres(30.48), 100, accuracy: 1e-9)
+        XCTAssertEqual(Feet.toMetres(1000), 304.8, accuracy: 1e-9)
     }
 
-    func testHeightIsZeroPastTheEnd() {
-        let path = [PathPoint(x: 0, y: 30), PathPoint(x: 100, y: 10)]
-        XCTAssertEqual(PathMath.height(of: path, at: -5), 30)
-        XCTAssertEqual(PathMath.height(of: path, at: 50), 20, accuracy: 1e-9)
-        XCTAssertEqual(PathMath.height(of: path, at: 150), 0)
+    func testSpotOnScoresThreeStars() {
+        let r = LandingResult(guess: LandingGuess(distance: 378, within: course), flownDistance: 378)
+        XCTAssertLessThan(r.miss, Feet.toMetres(5))
+        XCTAssertEqual(r.stars, 3)
+    }
+
+    /// On the 378 m hands-off glide.
+    func testMissingByMoreCostsStars() {
+        func stars(_ guess: Double) -> Int {
+            LandingResult(guess: LandingGuess(distance: guess, within: course), flownDistance: 378).stars
+        }
+        XCTAssertEqual(stars(378 + 25), 3)
+        XCTAssertEqual(stars(378 - 50), 2)
+        XCTAssertEqual(stars(378 - 100), 1)
+        XCTAssertEqual(stars(150), 0)
+    }
+
+    /// Too long counts as much as too short, and the miss is never negative.
+    func testOvershootCostsStarsToo() {
+        func result(_ guess: Double) -> LandingResult {
+            LandingResult(guess: LandingGuess(distance: guess, within: course), flownDistance: 59)
+        }
+        XCTAssertEqual(result(410).stars, 0)
+        XCTAssertGreaterThan(result(410).miss, 340)
+        XCTAssertEqual(result(59 + 12).stars, 2)
+        XCTAssertEqual(result(59 + 12).miss, result(59 - 12).miss, accuracy: Feet.toMetres(10))
+        for guess in stride(from: 0.0, through: 420, by: 7) {
+            XCTAssertGreaterThanOrEqual(result(guess).miss, 0)
+        }
+    }
+
+    /// Each line, from just inside and just outside, on a 200 m flight.
+    func testStarThresholds() {
+        func stars(_ fraction: Double) -> Int { LandingResult.stars(miss: fraction * 200, flown: 200) }
+        XCTAssertEqual(stars(0.079), 3)
+        XCTAssertEqual(stars(0.081), 2)
+        XCTAssertEqual(stars(0.159), 2)
+        XCTAssertEqual(stars(0.161), 1)
+        XCTAssertEqual(stars(0.299), 1)
+        XCTAssertEqual(stars(0.301), 0)
+    }
+
+    /// A short crash is judged against 100 m, not against its own few metres.
+    func testShortFlightUsesTheShortestYardstick() {
+        XCTAssertEqual(LandingResult.stars(miss: 7, flown: 20), 3)
+        XCTAssertEqual(LandingResult.stars(miss: 15, flown: 20), 2)
+        XCTAssertEqual(LandingResult.stars(miss: 40, flown: 20), 0)
+        // Exactly 100 m, not more: 8.5 m out is past the 3-star line.
+        XCTAssertEqual(LandingResult.stars(miss: 7.9, flown: 50), 3)
+        XCTAssertEqual(LandingResult.stars(miss: 8.5, flown: 50), 2)
+        XCTAssertEqual(LandingResult.stars(miss: 8.5, flown: 100), 2)
+        XCTAssertEqual(LandingResult.stars(miss: 8.5, flown: 120), 3)
     }
 
     func testEnvelopeDropsBackwardsStretch() {
@@ -58,34 +98,10 @@ final class PredictionTests: XCTestCase {
         XCTAssertEqual(PathMath.forwardEnvelope(loop).map(\.x), [0, 5, 6])
     }
 
-    func testPerfectGuessScoresThreeStars() {
-        let flown = [PathPoint(x: 0, y: 30), PathPoint(x: 200, y: 12), PathPoint(x: 378, y: 0)]
-        var p = PredictedPath(start: launch)
-        p.extend(to: PathPoint(x: 200, y: 12))
-        p.extend(to: PathPoint(x: 378, y: 0))
-        let r = PredictionResult(predicted: p, flown: flown, launchHeight: 30)
-        XCTAssertEqual(r.gap, 0, accuracy: 1e-9)
-        XCTAssertEqual(r.stars, 3)
-    }
-
-    /// The same cases the thresholds were set from, on a straight glide.
-    func testWrongDistanceCostsStars() {
-        let flown = [PathPoint(x: 0, y: 30), PathPoint(x: 378, y: 0)]
-        func stars(_ landing: Double) -> Int {
-            PredictionResult(predicted: line(to: landing), flown: flown, launchHeight: 30).stars
-        }
-        XCTAssertEqual(stars(378), 3)
-        XCTAssertEqual(stars(378 * 1.15), 3)
-        XCTAssertEqual(stars(378 * 1.3), 2)
-        XCTAssertEqual(stars(378 * 1.9), 1)
-        XCTAssertEqual(stars(20), 0)
-    }
-
-    func testStarThresholds() {
-        XCTAssertEqual(PredictionResult.stars(forGap: 0.0), 3)
-        XCTAssertEqual(PredictionResult.stars(forGap: 0.07), 3)
-        XCTAssertEqual(PredictionResult.stars(forGap: 0.1), 2)
-        XCTAssertEqual(PredictionResult.stars(forGap: 0.2), 1)
-        XCTAssertEqual(PredictionResult.stars(forGap: 0.3), 0)
+    func testHeightIsZeroPastTheEnd() {
+        let path = [PathPoint(x: 0, y: 30), PathPoint(x: 100, y: 10)]
+        XCTAssertEqual(PathMath.height(of: path, at: -5), 30)
+        XCTAssertEqual(PathMath.height(of: path, at: 50), 20, accuracy: 1e-9)
+        XCTAssertEqual(PathMath.height(of: path, at: 150), 0)
     }
 }

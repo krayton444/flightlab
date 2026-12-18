@@ -41,7 +41,11 @@ These exist because the game fails at its purpose without them.
 
 5. **Meters, not numbers, in the child-facing UI.** Static margin is a
    red-to-green bar. A figure like "11.4%" may appear in an optional detail
-   panel; it must never be the primary readout.
+   panel; it must never be the primary readout. The one exception, at
+   Creighton's ask (Dec 18): how far it has flown and how high it is are
+   shown in feet beside the meters, and the end card gives distance flown,
+   best and how far off the guess was, in feet. The bars stay; the feet are
+   in addition.
 
 6. **One new variable per level.** If a level introduces two things at once the
    feedback is ambiguous and nothing is learned.
@@ -52,6 +56,8 @@ These exist because the game fails at its purpose without them.
   trips everyone up; `testStaticMarginSignConvention` guards it.
 - World frame: +X right, +Y up. Pitch is nose-up from +X.
 - SI throughout the model. Convert to points only at the rendering boundary.
+- What he reads is in feet (distance, altitude, the poles, the end card).
+  Convert with `Feet` / `FeetText`, at the display only.
 - Part positions are in body frame from the airframe origin, **not from the CG**
   — the CG moves when the player slides ballast and the parts do not.
 - `FlightCore` must not import SpriteKit, SwiftUI or UIKit. It stays testable

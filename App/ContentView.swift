@@ -56,16 +56,18 @@ struct ContentView: View {
     private var overlay: some View {
         switch model.phase {
         case .ready:
-            // Planning: the whole course, his line, and Throw once there is
+            // Planning: the whole course, his guess, and Throw once there is
             // one. No skipping the guess on the first throw.
             VStack {
-                Label("Draw where it'll fly", systemImage: "hand.draw.fill")
+                Label("Tap where it'll land", systemImage: "hand.tap.fill")
                     .font(.system(size: isCompact ? 17 : 21, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                     .background(Color.orange.opacity(0.85), in: Capsule())
                     .padding(.top, isCompact ? 10 : 24)
+                    // A finger on it still picks a spot on the ground.
+                    .allowsHitTesting(false)
                 Spacer()
                 // The hangar beside Throw where there's room, above it on a
                 // phone held upright.
@@ -104,10 +106,17 @@ struct HangarPanel: View {
             HStack(spacing: 10) {
                 StabilityMeter(fraction: model.stabilityFraction, stability: model.stability)
                     .frame(height: 12)
+                // White on a solid chip of the meter's colour: green text on
+                // the grey glass was hard to read.
                 Text(Self.word(for: model.stability))
                     .font(.system(size: compact ? 14 : 16, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Self.colour(for: model.stability))
-                    .frame(width: compact ? 66 : 76, alignment: .leading)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Self.chipColour(for: model.stability), in: Capsule())
+                    .frame(width: compact ? 84 : 94, alignment: .trailing)
             }
         }
         .padding(compact ? 10 : 14)
@@ -119,6 +128,15 @@ struct HangarPanel: View {
         case .steady: "Steady"
         case .twitchy: "Wobbly"
         case .tumbles: "Tumbles"
+        }
+    }
+
+    /// Darker than the meter, so white text on it reads.
+    static func chipColour(for stability: Ballast.Stability) -> Color {
+        switch stability {
+        case .steady: Color(red: 0.10, green: 0.52, blue: 0.22)
+        case .twitchy: Color(red: 0.80, green: 0.42, blue: 0.0)
+        case .tumbles: Color(red: 0.78, green: 0.13, blue: 0.10)
         }
     }
 
@@ -293,9 +311,13 @@ private struct EndCard: View {
                 .minimumScaleFactor(0.6)
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
             if let result = model.lastResult {
-                GuessComparison(result: result)
+                GuessComparison(flown: model.lastFlownPath, result: result)
                     .frame(maxWidth: compact ? 320 : 440)
                     .frame(height: compact ? 74 : 104)
+            }
+            FlightNumbers(model: model)
+                .frame(maxWidth: compact ? 320 : 440)
+            if let result = model.lastResult {
                 StarRow(stars: result.stars, size: compact ? 30 : 38)
             }
             // Side by side when they fit; otherwise one above the other, each
@@ -324,49 +346,89 @@ private struct EndCard: View {
     }
 }
 
+/// How far it flew, his best, and how far off his guess was, in feet.
+struct FlightNumbers: View {
+    let model: GameModel
+    @Environment(\.compactLayout) private var compact
+
+    var body: some View {
+        HStack(spacing: compact ? 8 : 12) {
+            tile("flew", FeetText.feet(model.lastDistance))
+            if let best = model.bestDistance {
+                tile("best", FeetText.feet(best), highlight: model.lastWasBest)
+            }
+            if let result = model.lastResult {
+                tile("guess off by", FeetText.feet(result.miss),
+                     colour: StarRow.colour(for: result.stars))
+            }
+        }
+    }
+
+    private func tile(_ caption: String, _ value: String, highlight: Bool = false,
+                      colour: Color = .white) -> some View {
+        VStack(spacing: 2) {
+            Text(caption)
+                .font(.system(size: compact ? 13 : 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(value)
+                .font(.system(size: compact ? 20 : 26, weight: .heavy, design: .rounded))
+                .foregroundStyle(highlight ? Color.yellow : colour)
+                .shadow(color: highlight ? .orange.opacity(0.8) : .clear, radius: 5)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, compact ? 6 : 8)
+        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
 /// His guess against what happened, the whole flight at a glance: the
-/// flown path in white, his guess dashed in orange, and the space between
-/// them filled, green when they're close and red when they're far apart.
-/// Heights are stretched three times over distances so a 378 m glide from
-/// a 30 m cliff isn't a flat line; both paths get the same stretch.
+/// flown path in white down to where it touched, his flag in orange, and
+/// the ground between the two filled, green when they're close and red
+/// when they're far apart. Heights are stretched three times over distances
+/// so a 378 m glide from a 30 m cliff isn't a flat line.
 struct GuessComparison: View {
-    let result: PredictionResult
+    let flown: [PathPoint]
+    let result: LandingResult
 
     var body: some View {
         Canvas { ctx, size in
-            let maxX = max(result.flown.last?.x ?? 1, result.predicted.last?.x ?? 1, 50) * 1.04
-            let maxY = max((result.flown + result.predicted).map(\.y).max() ?? 30, 30) * 1.1
-            // Uniform scale, then heights stretched up to 3x if there's room.
+            let maxX = max(result.flown, result.guess, 50) * 1.06
+            let maxY = max(flown.map(\.y).max() ?? 30, 30) * 1.25
             let width = Double(size.width), height = Double(size.height)
             let sx = width / maxX
             let sy = min(sx * 3, height / maxY)
             func pt(_ x: Double, _ y: Double) -> CGPoint {
-                CGPoint(x: x * sx, y: height - y * sy)
+                CGPoint(x: x * sx, y: height - 4 - y * sy)
             }
-            func line(_ path: [PathPoint]) -> Path {
-                Path { p in p.addLines(path.map { pt($0.x, $0.y) }) }
-            }
-            // Ground and cliff.
-            ctx.fill(Path(CGRect(x: 0, y: size.height - 3, width: size.width, height: 3)),
+            // Ground.
+            ctx.fill(Path(CGRect(x: 0, y: size.height - 4, width: size.width, height: 4)),
                      with: .color(Color(red: 0.30, green: 0.52, blue: 0.22)))
-            // The gap between the two.
-            let n = 120
-            var gap = Path()
-            var top: [CGPoint] = [], bottom: [CGPoint] = []
-            for i in 0...n {
-                let x = maxX * Double(i) / Double(n)
-                let a = PathMath.height(of: result.flown, at: x)
-                let b = PathMath.height(of: result.predicted, at: x)
-                top.append(pt(x, max(a, b)))
-                bottom.append(pt(x, min(a, b)))
-            }
-            gap.addLines(top + bottom.reversed())
-            gap.closeSubpath()
-            ctx.fill(gap, with: .color(StarRow.colour(for: result.stars).opacity(0.45)))
-            ctx.stroke(line(result.flown), with: .color(.white),
+            // The miss, along the ground.
+            let a = min(result.flown, result.guess), b = max(result.flown, result.guess)
+            ctx.fill(Path(roundedRect: CGRect(x: a * sx, y: Double(size.height) - 8,
+                                              width: max((b - a) * sx, 3), height: 8),
+                          cornerRadius: 3),
+                     with: .color(StarRow.colour(for: result.stars)))
+            // The flight.
+            let path = Path { p in p.addLines(PathMath.forwardEnvelope(flown).map { pt($0.x, $0.y) }) }
+            ctx.stroke(path, with: .color(.white),
                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-            ctx.stroke(line(result.predicted), with: .color(.orange),
-                       style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [8, 5]))
+            let touch = pt(result.flown, 0)
+            ctx.fill(Path(ellipseIn: CGRect(x: touch.x - 5, y: touch.y - 5, width: 10, height: 10)),
+                     with: .color(.white))
+            // His flag.
+            let foot = pt(result.guess, 0)
+            let flagHeight = min(34, Double(size.height) - 8)
+            ctx.fill(Path(CGRect(x: foot.x - 1.5, y: foot.y - flagHeight, width: 3, height: flagHeight)),
+                     with: .color(.white))
+            var pennant = Path()
+            pennant.move(to: CGPoint(x: foot.x + 1.5, y: foot.y - flagHeight))
+            pennant.addLine(to: CGPoint(x: foot.x + 17, y: foot.y - flagHeight + 6))
+            pennant.addLine(to: CGPoint(x: foot.x + 1.5, y: foot.y - flagHeight + 12))
+            pennant.closeSubpath()
+            ctx.fill(pennant, with: .color(.orange))
         }
         .padding(8)
         .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))

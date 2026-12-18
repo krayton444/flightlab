@@ -137,7 +137,7 @@ private struct ArrowKey: View {
             KeyItem(colour: .white, symbol: "circle.lefthalf.filled", text: "balance point")
             KeyItem(colour: Color(uiColor: ReplayOverlayNode.neutralPointBlue), symbol: "diamond.fill", text: "neutral point")
             if showGuess {
-                KeyItem(colour: Color(uiColor: FlightScene.guessColour), symbol: "scribble", text: "your guess")
+                KeyItem(colour: Color(uiColor: FlightScene.guessColour), symbol: "flag.fill", text: "your guess")
             }
         }
         .padding(.horizontal, compact ? 14 : 18)
