@@ -151,7 +151,9 @@ extension Airframe {
                 lift: lift,
                 drag: drag,
                 isStalled: over > 0,
-                stallSeverity: severity
+                stallSeverity: severity,
+                localFlowAngle: flowAngle,
+                localSpeed: speed
             ))
         }
 

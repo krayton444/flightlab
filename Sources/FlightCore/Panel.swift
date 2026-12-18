@@ -80,4 +80,26 @@ public struct PanelDiagnostic: Sendable {
     /// How far into stall, 0 at the break and 1 fully separated. Drives the
     /// wing's colour ramp in the UI.
     public let stallSeverity: Double
+    /// Direction of the air arriving at this panel, body frame, radians from
+    /// +x. Includes the `omega x r` rotation term, so it is the flow the panel
+    /// actually sees: `incidence (+ elevator) - localFlowAngle` is exactly
+    /// `angleOfAttack`. The replay draws the velocity arrow and the lift and
+    /// drag arrows along it.
+    public let localFlowAngle: Double
+    /// Speed of that local flow, m/s.
+    public let localSpeed: Double
+
+    public init(panelID: String, angleOfAttack: Double, liftCoefficient: Double,
+                lift: Double, drag: Double, isStalled: Bool, stallSeverity: Double,
+                localFlowAngle: Double = 0, localSpeed: Double = 0) {
+        self.panelID = panelID
+        self.angleOfAttack = angleOfAttack
+        self.liftCoefficient = liftCoefficient
+        self.lift = lift
+        self.drag = drag
+        self.isStalled = isStalled
+        self.stallSeverity = stallSeverity
+        self.localFlowAngle = localFlowAngle
+        self.localSpeed = localSpeed
+    }
 }
