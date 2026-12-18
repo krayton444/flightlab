@@ -82,7 +82,7 @@ jobs:
       - name: Scripted flights (M1)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m1 58 artifacts "${{ matrix.orientation }}"
       - name: Scripted glide, altitude cues
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" alt 52 artifacts "${{ matrix.orientation }}"
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" alt 125 artifacts "${{ matrix.orientation }}"
       - name: Scripted stall and replay (M2)
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m2 110 artifacts "${{ matrix.orientation }}"
       - name: Scripted hard crash, breakup and its replay

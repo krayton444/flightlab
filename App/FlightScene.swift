@@ -258,6 +258,14 @@ final class FlightScene: SKScene {
         frameDT = dt
 
         model?.demo?.tick(dt)
+        if demoHold > 0 {
+            // CI only: the simulator's screenshots run seconds behind while
+            // it records video, so the demo freezes the flight on a moment
+            // until the screenshot has caught it.
+            demoHold -= dt
+            render()
+            return
+        }
         if brokeUp && !isReplaying {
             sinceImpact += dt
         }
@@ -268,6 +276,9 @@ final class FlightScene: SKScene {
         }
         render()
     }
+
+    /// Seconds left to hold the flight still for a CI screenshot.
+    var demoHold = 0.0
 
     private func advance(by dt: Double) {
         accumulator += dt
