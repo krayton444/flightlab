@@ -138,7 +138,14 @@ final class GhostNode: SKNode {
 
         guard !visible.isNull, !visible.contains(at) else {
             pointer.isHidden = true
-            tag.position = CGPoint(x: at.x, y: at.y + 22 * scale)
+            // The name above the ghost, or under it where above would sit
+            // on a meter or the feet box.
+            let size = tag.size
+            let above = CGPoint(x: at.x, y: at.y + 22 * scale)
+            let box = CGRect(x: above.x - size.width / 2 * scale, y: above.y,
+                             width: size.width * scale, height: size.height * scale)
+            let blocked = avoid.contains { $0.intersects(box) }
+            tag.position = blocked ? CGPoint(x: at.x, y: at.y - (22 + size.height) * scale) : above
             return
         }
         var edge = CGPoint(x: min(max(at.x, visible.minX), visible.maxX),
