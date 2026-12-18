@@ -6,3 +6,7 @@ DerivedData/
 xcuserdata/
 __pycache__/
 *.pyc
+
+# Generated from project.yml by XcodeGen
+FlightLab.xcodeproj/
+build/

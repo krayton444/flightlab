@@ -1,0 +1,47 @@
+# XcodeGen spec. Generate the Xcode project with `xcodegen generate`.
+# The generated FlightLab.xcodeproj is not committed; this file is the source.
+name: FlightLab
+options:
+  bundleIdPrefix: com.krayton444
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  # The flight model, compiled from the same sources as the Swift package so
+  # the app and `swift test` always run identical physics.
+  FlightCore:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources/FlightCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.krayton444.flightlab.FlightCore
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+  FlightLab:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - target: FlightCore
+    scheme: {}
+    settings:
+      base:
+        # Signing is left to whoever installs on a device.
+        PRODUCT_BUNDLE_IDENTIFIER: com.krayton444.flightlab
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: FlightLab
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
