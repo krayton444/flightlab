@@ -50,6 +50,19 @@ final class FlightScene: SKScene {
     private let flightPath = SKNode()
     private var isSetUp = false
 
+    // Hard-crash breakup. Visual only: the flight ends at touchdown either way.
+    private let debris = DebrisNode()
+    /// The glider broke into pieces at the end of this flight.
+    private(set) var brokeUp = false
+    /// Seconds since the impact, in the live view.
+    private var sinceImpact = 0.0
+    /// How far the replay camera pulls back once the pieces fly, so they all
+    /// stay in view.
+    static let debrisReplayZoom: CGFloat = 0.6
+    /// In the live view the camera moves in on the wreck, so the pieces are
+    /// big enough to see behind the Crashed card.
+    static let debrisLiveZoom: CGFloat = 0.6
+
     // Stall speed of the wing, for the speed meter's warning band.
     private lazy var stallSpeed: Double = {
         guard let wing = airframe.panels.first(where: { $0.role == .wing }) else { return 0 }
@@ -96,6 +109,8 @@ final class FlightScene: SKScene {
 
         aircraft.zPosition = 10
         addChild(aircraft)
+        debris.zPosition = 10
+        addChild(debris)
 
         flightPath.zPosition = 6
         flightPath.isHidden = true
@@ -159,6 +174,11 @@ final class FlightScene: SKScene {
         trailPoints.removeAll()
         trail.path = nil
         aircraft.clearCrash()
+        debris.clear()
+        brokeUp = false
+        sinceImpact = 0
+        aircraft.isHidden = false
+        cameraNode.setScale(1)
     }
 
     override func update(_ currentTime: TimeInterval) {
@@ -166,6 +186,9 @@ final class FlightScene: SKScene {
         lastUpdateTime = currentTime
 
         model?.demo?.tick(dt)
+        if brokeUp && !isReplaying {
+            sinceImpact += dt
+        }
         if isReplaying {
             advanceReplay(by: dt)
         } else if isRunning {
@@ -205,8 +228,21 @@ final class FlightScene: SKScene {
         if pitch > .pi { pitch -= 2 * .pi }
         if pitch < -.pi { pitch += 2 * .pi }
         let gentle = sink < 2.5 && abs(pitch) < 20 * .pi / 180 && state.speed < 16
-        if !gentle { aircraft.runCrashPuff() }
+        if !gentle {
+            aircraft.runCrashPuff()
+            if sink >= DebrisNode.breakupSinkRate { breakUp() }
+        }
         endFlight(gentle ? .landed : .crashed)
+    }
+
+    /// Hard enough to break it: swap the glider for its pieces.
+    private func breakUp() {
+        let impact = DebrisNode.Impact(
+            x: state.x, vx: state.velocityX, vy: state.velocityY,
+            pitch: state.pitch, pitchRate: state.pitchRate)
+        debris.breakApart(aircraft.breakupParts(), impact: impact)
+        brokeUp = true
+        sinceImpact = 0
     }
 
     private func endFlight(_ outcome: GameModel.Outcome) {
@@ -234,11 +270,29 @@ final class FlightScene: SKScene {
         aircraft.zRotation = CGFloat(shownState.pitch)
         aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
 
+        // After a breakup, show the pieces instead of the glider. In the
+        // replay they follow the scrubber: whole before the impact, flying
+        // apart after it, back together if he scrubs back.
+        let debrisTime = isReplaying ? (model?.replayTime ?? 0) - recordingDuration : sinceImpact
+        let showDebris = brokeUp && debrisTime >= 0
+        aircraft.isHidden = showDebris
+        debris.isHidden = !showDebris
+        if showDebris { debris.show(at: debrisTime) }
+
         if let r = replayed {
             replayOverlay.update(state: r.frame.state, diagnostics: r.frame.diagnostics, elevator: r.elevator)
         }
+        // The force arrows end with the flight; the pieces read better alone.
+        replayOverlay.isHidden = !isReplaying || showDebris
 
-        followCamera(target: position)
+        if isReplaying && !cameraNode.hasActions() {
+            let pull = Self.smoothstep(showDebris ? debrisTime / 0.5 : 0)
+            cameraNode.setScale(Self.replayZoom + (Self.debrisReplayZoom - Self.replayZoom) * pull)
+        } else if !isReplaying && showDebris {
+            let pull = Self.smoothstep(debrisTime / 0.6)
+            cameraNode.setScale(1 + (Self.debrisLiveZoom - 1) * pull)
+        }
+        followCamera(target: showDebris ? (debris.focus(at: debrisTime) ?? position) : position)
 
         if !isReplaying && trailPoints.count > 1 {
             let path = CGMutablePath()
@@ -247,6 +301,11 @@ final class FlightScene: SKScene {
         }
 
         hud.update(altitude: max(shownState.y, 0), speed: shownState.speed, stick: shownStick)
+    }
+
+    private static func smoothstep(_ x: Double) -> CGFloat {
+        let t = min(1, max(0, x))
+        return CGFloat(t * t * (3 - 2 * t))
     }
 
     private func followCamera(target: CGPoint) {
@@ -295,6 +354,8 @@ final class FlightScene: SKScene {
     static let replayZoom: CGFloat = 0.3
 
     var recordingDuration: Double { recording.last?.time ?? 0 }
+    /// The replay runs on past the impact while the pieces fly.
+    var replayDuration: Double { recordingDuration + (brokeUp ? DebrisNode.duration : 0) }
 
     /// Stretches of the flight where the wing was past its stall break, for
     /// marking the scrubber.
@@ -350,8 +411,8 @@ final class FlightScene: SKScene {
     private func advanceReplay(by dt: Double) {
         guard let model, model.isReplayPlaying else { return }
         let next = model.replayTime + dt * GameModel.replaySpeed
-        if next >= recordingDuration {
-            model.replayTime = recordingDuration
+        if next >= replayDuration {
+            model.replayTime = replayDuration
             model.isReplayPlaying = false
         } else {
             model.replayTime = next
