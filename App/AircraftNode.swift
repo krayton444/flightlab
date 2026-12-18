@@ -71,7 +71,7 @@ final class AircraftNode: SKNode {
                 group.position = local(panel.x, panel.y)
                 group.zPosition = 2
                 addChild(group)
-                if panel.role == .tail { group.addChild(fin(chord: panel.chord)) }
+                if panel.role == .tail { group.addChild(fin(span: panel.span)) }
                 let stabiliser = airfoil(panel, thickness: 0.10, camber: 0, fill: wingColour, atOrigin: true)
                 stabiliser.zPosition = 1
                 group.addChild(stabiliser)
@@ -136,14 +136,64 @@ final class AircraftNode: SKNode {
         fuselageParts.append(body)
         fuselageSpan = (front: front, back: back)
 
+        // Light along the top, as if the sun is overhead, and a stripe of
+        // the wing's paint down the side.
+        let shine = CGMutablePath()
+        shine.move(to: local(front - 0.03, 0.022))
+        shine.addQuadCurve(to: local(front - 0.12, 0.040), control: local(front - 0.05, 0.038))
+        shine.addLine(to: local(front - 0.42, 0.033))
+        shine.addLine(to: local(front - 0.60, 0.012))
+        shine.addLine(to: local(front - 0.42, 0.024))
+        shine.addLine(to: local(front - 0.12, 0.030))
+        shine.closeSubpath()
+        let highlight = SKShapeNode(path: shine)
+        highlight.fillColor = bodyColour.mixed(with: .white, amount: 0.45)
+        highlight.strokeColor = .clear
+        highlight.zPosition = 1.1
+        addChild(highlight)
+        fuselageParts.append(highlight)
+
+        let side = CGMutablePath()
+        side.move(to: local(front - 0.10, -0.006))
+        side.addLine(to: local(front - 0.60, -0.004))
+        side.addLine(to: local(front - 0.60, 0.004))
+        side.addLine(to: local(front - 0.10, 0.010))
+        side.closeSubpath()
+        let stripe = SKShapeNode(path: side)
+        stripe.fillColor = wingColour
+        stripe.strokeColor = Self.outline.withAlphaComponent(0.5)
+        stripe.lineWidth = 0.5
+        stripe.zPosition = 1.2
+        addChild(stripe)
+        fuselageParts.append(stripe)
+
+        let belly = CGMutablePath()
+        belly.move(to: local(front - 0.08, -0.032))
+        belly.addLine(to: local(front - 0.42, -0.030))
+        belly.addLine(to: local(front - 0.60, -0.011))
+        belly.addLine(to: local(front - 0.42, -0.024))
+        belly.addLine(to: local(front - 0.08, -0.026))
+        belly.closeSubpath()
+        let shade = SKShapeNode(path: belly)
+        shade.fillColor = bodyColour.mixed(with: .black, amount: 0.25)
+        shade.strokeColor = .clear
+        shade.zPosition = 1.1
+        addChild(shade)
+        fuselageParts.append(shade)
+
         let canopy = SKShapeNode(ellipseOf: CGSize(width: Units.points(0.15), height: Units.points(0.045)))
         canopy.position = local(front - 0.15, 0.040)
         canopy.fillColor = SKColor(red: 0.10, green: 0.16, blue: 0.28, alpha: 1)
         canopy.strokeColor = Self.outline
         canopy.lineWidth = 1
         canopy.zPosition = 0.5
+        let glint = SKShapeNode(ellipseOf: CGSize(width: Units.points(0.05), height: Units.points(0.012)))
+        glint.position = CGPoint(x: Units.points(0.03), y: Units.points(0.010))
+        glint.fillColor = SKColor(white: 1, alpha: 0.55)
+        glint.strokeColor = .clear
+        canopy.addChild(glint)
         addChild(canopy)
-        fuselageParts.append(canopy)
+        canopyNode = canopy
         addNoseFitting(at: front)
     }
 
@@ -164,7 +214,7 @@ final class AircraftNode: SKNode {
             cone.lineWidth = 1
             cone.zPosition = 1.5
             addChild(cone)
-            fuselageParts.append(cone)
+            noseNodes = [cone]
         case .propeller:
             let spinner = SKShapeNode(ellipseOf: CGSize(width: Units.points(0.05), height: Units.points(0.036)))
             spinner.position = local(front + 0.012, 0)
@@ -173,7 +223,7 @@ final class AircraftNode: SKNode {
             spinner.lineWidth = 1
             spinner.zPosition = 2
             addChild(spinner)
-            fuselageParts.append(spinner)
+            noseNodes.append(spinner)
             let blade = SKShapeNode(rectOf: CGSize(width: Units.points(0.014), height: Units.points(0.22)),
                                     cornerRadius: Units.points(0.006))
             blade.position = local(front + 0.03, 0)
@@ -181,12 +231,15 @@ final class AircraftNode: SKNode {
             blade.strokeColor = .clear
             blade.zPosition = 2.5
             addChild(blade)
-            fuselageParts.append(blade)
+            noseNodes.append(blade)
             propellerBlade = blade
         }
     }
 
     private var propellerBlade: SKShapeNode?
+    /// Thrown off as pieces of their own in a breakup.
+    private var canopyNode: SKNode?
+    private var noseNodes: [SKNode] = []
 
     /// Spins the propeller while the motor runs: the blade's side view
     /// shrinks and grows as it turns.
@@ -195,19 +248,33 @@ final class AircraftNode: SKNode {
         blade.yScale = running ? CGFloat(0.25 + 0.75 * abs(cos(time * 40))) : 1
     }
 
-    private func fin(chord: Double) -> SKShapeNode {
+    /// The fin, sized with the tail: the large tail's fin is taller and
+    /// longer, in proportion to its span.
+    private func fin(span: Double) -> SKNode {
+        let k = span / 0.45
         let path = CGMutablePath()
-        let p = { (x: Double, y: Double) in Units.point(x: x, y: y) }
+        let p = { (x: Double, y: Double) in Units.point(x: x * k, y: y * k) }
         path.move(to: p(0.02, 0.010))
         path.addLine(to: p(-0.07, 0.16))
-        path.addLine(to: p(-0.125, 0.16))
+        path.addQuadCurve(to: p(-0.125, 0.155), control: p(-0.10, 0.168))
         path.addLine(to: p(-0.125, 0.010))
         path.closeSubpath()
         let fin = SKShapeNode(path: path)
         fin.fillColor = bodyColour
         fin.strokeColor = Self.outline
-        fin.lineWidth = 1
+        fin.lineWidth = 1.2
         fin.zPosition = 0
+        // A band of the wing's paint across the fin, like a squadron stripe.
+        let band = CGMutablePath()
+        band.move(to: p(-0.040, 0.105))
+        band.addLine(to: p(-0.0575, 0.130))
+        band.addLine(to: p(-0.125, 0.130))
+        band.addLine(to: p(-0.125, 0.105))
+        band.closeSubpath()
+        let stripe = SKShapeNode(path: band)
+        stripe.fillColor = wingColour
+        stripe.strokeColor = .clear
+        fin.addChild(stripe)
         return fin
     }
 
@@ -225,8 +292,11 @@ final class AircraftNode: SKNode {
 
     // MARK: - Crash
 
-    func runCrashPuff() {
+    /// Dust where it hits. A breakup also throws clods of grass and sends
+    /// a ring out across the ground. Live only; the replay doesn't redo it.
+    func runCrashPuff(breakup: Bool = false) {
         guard let parent else { return }
+        if breakup { runBreakupFlair(in: parent) }
         for i in 0..<7 {
             let puff = SKShapeNode(circleOfRadius: Units.points(0.08))
             puff.name = "crashPuff"
@@ -238,6 +308,48 @@ final class AircraftNode: SKNode {
             let drift = CGVector(dx: CGFloat(i - 3) * 14, dy: 30 + CGFloat(i % 3) * 12)
             puff.run(.sequence([
                 .group([.move(by: drift, duration: 0.9), .scale(to: 3.2, duration: 0.9), .fadeOut(withDuration: 0.9)]),
+                .removeFromParent()
+            ]))
+        }
+    }
+
+    private func runBreakupFlair(in parent: SKNode) {
+        let ground = CGPoint(x: position.x, y: 2)
+        let ring = SKShapeNode(ellipseOf: CGSize(width: 30, height: 8))
+        ring.name = "crashPuff"
+        ring.position = ground
+        ring.strokeColor = SKColor(white: 1, alpha: 0.9)
+        ring.lineWidth = 3
+        ring.fillColor = .clear
+        ring.zPosition = 12
+        parent.addChild(ring)
+        ring.run(.sequence([
+            .group([.scaleX(to: 9, y: 5, duration: 0.45), .fadeOut(withDuration: 0.45)]),
+            .removeFromParent()
+        ]))
+        // Clods of grass and earth, thrown up and falling back.
+        let clodColours = [SceneryNode.groundColour,
+                           SKColor(red: 0.45, green: 0.33, blue: 0.20, alpha: 1),
+                           SKColor(red: 0.30, green: 0.52, blue: 0.22, alpha: 1)]
+        for i in 0..<14 {
+            let clod = SKShapeNode(rectOf: CGSize(width: 6 + CGFloat(i % 3) * 2, height: 4), cornerRadius: 1.5)
+            clod.name = "crashPuff"
+            clod.fillColor = clodColours[i % clodColours.count]
+            clod.strokeColor = .clear
+            clod.position = ground
+            clod.zPosition = 12
+            parent.addChild(clod)
+            let angle = Double.pi * (0.15 + 0.7 * Double(i) / 13)
+            let speed = 70.0 + Double((i * 37) % 50)
+            let dx = CGFloat(cos(angle) * speed)
+            let rise = CGFloat(sin(angle) * speed * 0.9)
+            let up = SKAction.moveBy(x: dx * 0.5, y: rise, duration: 0.35)
+            up.timingMode = .easeOut
+            let down = SKAction.moveBy(x: dx * 0.5, y: -rise, duration: 0.35)
+            down.timingMode = .easeIn
+            clod.run(.sequence([
+                .group([.sequence([up, down]), .rotate(byAngle: CGFloat(i % 2 == 0 ? 6 : -6), duration: 0.7)]),
+                .fadeOut(withDuration: 0.6),
                 .removeFromParent()
             ]))
         }
@@ -295,11 +407,30 @@ final class AircraftNode: SKNode {
                                kickX: -0.15, kickY: 0.38, spin: -12))
         }
 
-        // Splinters off the wing and the nose.
+        // The canopy pops off, and the nose weight or propeller flies on.
+        if let canopy = canopyNode {
+            let x = fuselageSpan.front - 0.15
+            parts.append(.init(node: piece([canopy], centreX: x, centreY: 0.040),
+                               centreX: x - cgX, centreY: 0.040 - cgY,
+                               halfLength: 0.075, halfHeight: 0.022,
+                               kickX: 0.10, kickY: 0.60, spin: 18))
+        }
+        if !noseNodes.isEmpty {
+            let x = fuselageSpan.front + 0.01
+            parts.append(.init(node: piece(noseNodes, centreX: x, centreY: 0),
+                               centreX: x - cgX, centreY: -cgY,
+                               halfLength: 0.04, halfHeight: 0.03,
+                               kickX: 0.30, kickY: 0.30, spin: -20))
+        }
+
+        // Splinters off the wing and the body, in both paints.
         let splinters: [(colour: SKColor, x: Double, kickX: Double, kickY: Double, spin: Double)] = [
             (wingColour, 0.00, -0.25, 0.35, 15),
             (wingColour, -0.10, 0.15, 0.40, -15),
-            (bodyColour, 0.25, 0.05, 0.45, 10)
+            (bodyColour, 0.25, 0.05, 0.45, 10),
+            (wingColour, 0.05, 0.25, 0.55, -18),
+            (bodyColour, -0.30, -0.20, 0.50, 12),
+            (bodyColour, 0.10, -0.05, 0.65, -9)
         ]
         for (colour, x, kickX, kickY, spin) in splinters {
             let shard = SKShapeNode(rectOf: CGSize(width: Units.points(0.07), height: Units.points(0.018)),

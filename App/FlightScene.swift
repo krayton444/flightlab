@@ -45,6 +45,8 @@ final class FlightScene: SKScene {
     /// children are drawn in its viewport, so its zoom doesn't reach them.
     private let screenNode = SKNode()
     private let sky = SKSpriteNode()
+    /// Sun, far hills and big slow clouds, behind everything in the world.
+    private let backdrop = BackdropNode()
     private let hud = HUDNode()
     private let scenery = SceneryNode()
     private let trail = SKShapeNode()
@@ -177,6 +179,8 @@ final class FlightScene: SKScene {
 
         sky.zPosition = -100
         screenNode.addChild(sky)
+        backdrop.zPosition = -90
+        screenNode.addChild(backdrop)
         hud.zPosition = 100
         screenNode.addChild(hud)
 
@@ -276,11 +280,16 @@ final class FlightScene: SKScene {
         format.scale = 1
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: max(size.height, 4)), format: format)
         return renderer.image { ctx in
+            // Deep blue overhead, fading to a pale, slightly warm haze at
+            // the horizon.
             let colors = [
-                UIColor(red: 0.30, green: 0.58, blue: 0.90, alpha: 1).cgColor,
-                UIColor(red: 0.72, green: 0.87, blue: 0.98, alpha: 1).cgColor
+                UIColor(red: 0.18, green: 0.45, blue: 0.86, alpha: 1).cgColor,
+                UIColor(red: 0.42, green: 0.68, blue: 0.95, alpha: 1).cgColor,
+                UIColor(red: 0.80, green: 0.90, blue: 0.98, alpha: 1).cgColor,
+                UIColor(red: 0.97, green: 0.94, blue: 0.86, alpha: 1).cgColor
             ] as CFArray
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1])!
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
+                                      locations: [0, 0.45, 0.85, 1])!
             ctx.cgContext.drawLinearGradient(
                 gradient, start: .zero, end: CGPoint(x: 0, y: max(size.height, 4)), options: [])
         }
@@ -383,6 +392,8 @@ final class FlightScene: SKScene {
         let halfWidth = Units.metres(size.width * 0.5 * zoom)
         let cx = Units.metres(cameraNode.position.x)
         scenery.update(visibleFrom: cx - halfWidth, to: cx + halfWidth)
+        backdrop.update(cameraX: cameraNode.position.x, groundY: groundFromBottom - size.height / 2,
+                        zoom: zoom, size: size)
 
         showStarFlags(reachedBy: nil)
         // A pole's tag right by a flag would sit under the flag's own.
@@ -635,8 +646,9 @@ final class FlightScene: SKScene {
         if pitch < -.pi { pitch += 2 * .pi }
         let gentle = Touchdown.isGentle(sinkRate: sink, pitch: pitch, speed: state.speed)
         if !gentle {
-            aircraft.runCrashPuff()
-            if sink >= DebrisNode.breakupSinkRate { breakUp() }
+            let breaks = sink >= DebrisNode.breakupSinkRate
+            aircraft.runCrashPuff(breakup: breaks)
+            if breaks { breakUp() }
         }
         endFlight(gentle ? .landed : .crashed)
     }
@@ -788,9 +800,18 @@ final class FlightScene: SKScene {
     static let liveLead: CGFloat = 0.15
 
     private func followCamera(target: CGPoint) {
-        cameraNode.position = cameraTarget(for: target, scale: cameraNode.xScale)
+        var position = cameraTarget(for: target, scale: cameraNode.xScale)
+        // The screen shakes for a moment when it breaks up. Live only.
+        if brokeUp && !isReplaying && sinceImpact < Self.shakeTime {
+            let fade = 1 - sinceImpact / Self.shakeTime
+            let amount = 7 * fade * fade * Double(cameraNode.xScale)
+            position.x += CGFloat(amount * sin(sinceImpact * 71))
+            position.y += CGFloat(amount * cos(sinceImpact * 53))
+        }
+        cameraNode.position = position
         updateScenery()
     }
+    static let shakeTime = 0.5
 
     private func cameraTarget(for target: CGPoint, scale: CGFloat) -> CGPoint {
         // Plane a little left of centre so there's room to see where it's going;
@@ -835,6 +856,9 @@ final class FlightScene: SKScene {
         let cx = Units.metres(cameraNode.position.x)
         scenery.update(visibleFrom: cx - halfWidth, to: cx + halfWidth)
         scenery.setPostLabelScale(scale)
+        // The ground line on screen, for the far hills to stand on.
+        let groundY = (0 - cameraNode.position.y) / scale
+        backdrop.update(cameraX: cameraNode.position.x, groundY: groundY, zoom: scale, size: size)
     }
 
     // MARK: - Touch

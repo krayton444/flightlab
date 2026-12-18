@@ -293,7 +293,12 @@ final class DemoDirector {
             }
             let hold = 10.0
             return [
-                Step(name: "launch push", isReady: wait(1.5)) { $0.model?.launch(autopilot: pushIn) },
+                Step(name: "launch push", isReady: wait(1.5)) { d in
+                    // Same glider, other paint, to show the paint on the pieces.
+                    d.model?.plane.bodyPaint = .teal
+                    d.model?.plane.wingPaint = .yellow
+                    d.model?.launch(autopilot: pushIn)
+                },
                 Step(name: "live crash", isReady: afterEnd(0.1)) { d in
                     let broke = d.model?.scene.brokeUp ?? false
                     d.write(broke ? "it broke up" : "it did not break up")
