@@ -31,3 +31,44 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test
+
+  ios-app:
+    name: iOS app (simulator build and scripted flight)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      BUNDLE_ID: com.krayton444.flightlab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Create iPad simulator
+        id: sim
+        run: ci/make-simulator.sh >> "$GITHUB_OUTPUT"
+      - name: Build app for simulator
+        run: |
+          mkdir -p artifacts
+          if ! xcodebuild -project FlightLab.xcodeproj -scheme FlightLab -configuration Debug \
+              -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO build > artifacts/build.log 2>&1; then
+            grep -E "error:" artifacts/build.log | sort -u || true
+            tail -40 artifacts/build.log
+            exit 1
+          fi
+          echo "Warnings:"
+          grep -E "^/.*warning:" artifacts/build.log | sort -u || echo "none"
+      - name: Install app
+        run: xcrun simctl install "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/FlightLab.app
+      - name: Scripted flights (M1)
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" m1 58 artifacts
+      - name: Upload screenshots, recordings and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flightlab-simulator-demo
+          path: artifacts/
+          retention-days: 30

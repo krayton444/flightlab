@@ -1,0 +1,111 @@
+import Foundation
+import FlightCore
+
+/// Scripted runs for CI, started with the launch argument `-FLDemo <name>`.
+/// Nobody can hold an iPad on a build server, so these drive the same stick
+/// input a finger would, on a fixed timeline, while the workflow takes
+/// screenshots and a screen recording. They also write each flight to a CSV in
+/// the app's Documents folder so the numbers can be checked against the
+/// Python reference.
+///
+/// Not reachable in normal use.
+@MainActor
+final class DemoDirector {
+    private struct Step {
+        let name: String
+        let isReady: (DemoDirector) -> Bool
+        let action: (DemoDirector) -> Void
+    }
+
+    private weak var model: GameModel?
+    private var steps: [Step] = []
+    private var stepIndex = 0
+    private var sinceLastStep = 0.0
+    private var clock = 0.0
+    private var endedAt: Double?
+    private let log: FileHandle?
+
+    init(mode: String, model: GameModel) {
+        self.model = model
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let logURL = docs.appendingPathComponent("demo-events.txt")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        log = try? FileHandle(forWritingTo: logURL)
+        steps = Self.script(named: mode)
+        write("demo \(mode) started")
+    }
+
+    func tick(_ dt: Double) {
+        clock += dt
+        sinceLastStep += dt
+        guard stepIndex < steps.count else { return }
+        let step = steps[stepIndex]
+        if step.isReady(self) {
+            write(step.name)
+            step.action(self)
+            stepIndex += 1
+            sinceLastStep = 0
+        }
+    }
+
+    func flightEnded(_ outcome: GameModel.Outcome) {
+        endedAt = clock
+        write("flight \(model?.flightCount ?? 0) ended: \(outcome)")
+        writeFlightCSV()
+    }
+
+    // MARK: - Scripts
+
+    /// Stick values are -1...1, positive is pull. Timings were checked against
+    /// the Python reference: the gentle script lands, the push script hits
+    /// the ground nose-down, the stall script breaks the wing at about 4 s.
+    static let gentle = Autopilot([(4, 6.5, 0.6), (12, 13.5, -0.55), (20, 22, 0.55)])
+    static let pushIn = Autopilot([(1.5, 4, -1.0)])
+    static let stall = Autopilot([(3, 5.5, 1.0)])
+
+    private static func script(named mode: String) -> [Step] {
+        let afterEnd = { (seconds: Double) in
+            { (d: DemoDirector) -> Bool in
+                guard case .ended = d.model?.phase, let t = d.endedAt else { return false }
+                return d.clock - t >= seconds
+            }
+        }
+        let wait = { (seconds: Double) in { (d: DemoDirector) -> Bool in d.sinceLastStep >= seconds } }
+
+        switch mode {
+        case "m1":
+            return [
+                Step(name: "launch gentle", isReady: wait(1.5)) { $0.model?.launch(autopilot: gentle) },
+                Step(name: "relaunch push", isReady: afterEnd(2.5)) { $0.model?.launch(autopilot: pushIn) },
+                Step(name: "done", isReady: afterEnd(3)) { _ in }
+            ]
+        default:
+            return [
+                Step(name: "launch stall", isReady: wait(1.5)) { $0.model?.launch(autopilot: stall) },
+                Step(name: "done", isReady: afterEnd(3)) { _ in }
+            ]
+        }
+    }
+
+    // MARK: - Output
+
+    private func write(_ line: String) {
+        let text = String(format: "%8.2f  ", clock) + line + "\n"
+        log?.write(Data(text.utf8))
+    }
+
+    private func writeFlightCSV() {
+        guard let model else { return }
+        let rows = model.scene.flightLog
+        guard !rows.isEmpty else { return }
+        var csv = "t,x,y,speed,pitch_deg,aoa_body_deg,wing_aoa_deg,wing_stall,stick,elevator_deg\n"
+        for r in rows {
+            csv += String(format: "%.4f,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f\n",
+                          r.time, r.x, r.y, r.speed, r.pitchDegrees, r.bodyAoADegrees,
+                          r.wingAoADegrees, r.wingStall, r.stick, r.elevatorDegrees)
+        }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let url = docs.appendingPathComponent("flight-\(model.flightCount).csv")
+        try? csv.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
