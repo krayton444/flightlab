@@ -1,0 +1,166 @@
+import SpriteKit
+import FlightCore
+
+/// Side-view drawing of an airframe, built from its panels so the picture and
+/// the physics can never disagree about where the surfaces are. The node's
+/// origin is the centre of gravity; its zRotation is the pitch angle.
+@MainActor
+final class AircraftNode: SKNode {
+    static let wingColour = SKColor(red: 1.00, green: 0.84, blue: 0.22, alpha: 1)
+    static let outline = SKColor(white: 0.18, alpha: 1)
+
+    private let airframe: Airframe
+    /// Rotating part of each control surface, keyed by panel id.
+    private var controlSurfaces: [String: (node: SKNode, incidence: Double)] = [:]
+    /// Lifting-surface shapes, keyed by panel id, for colouring.
+    private(set) var surfaceShapes: [String: SKShapeNode] = [:]
+
+    init(airframe: Airframe) {
+        self.airframe = airframe
+        super.init()
+        build()
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    /// Body-frame point (metres, from the airframe origin) to node points.
+    func local(_ x: Double, _ y: Double) -> CGPoint {
+        Units.point(x: x - airframe.centreOfGravityX, y: y - airframe.centreOfGravityY)
+    }
+
+    private func build() {
+        let tail = airframe.panels.first { $0.isControlSurface }
+        for panel in airframe.panels {
+            switch panel.role {
+            case .body:
+                addFuselage(panel, boomEnd: tail.map { $0.x - 0.75 * $0.chord })
+            case .wing:
+                let shape = airfoil(panel, thickness: 0.13, camber: 0.03, fill: Self.wingColour)
+                shape.zPosition = 3
+                addChild(shape)
+                surfaceShapes[panel.id] = shape
+            case .tail, .canard:
+                let group = SKNode()
+                group.position = local(panel.x, panel.y)
+                group.zPosition = 2
+                addChild(group)
+                if panel.role == .tail { group.addChild(fin(chord: panel.chord)) }
+                let stabiliser = airfoil(panel, thickness: 0.10, camber: 0, fill: Self.wingColour, atOrigin: true)
+                stabiliser.zPosition = 1
+                group.addChild(stabiliser)
+                controlSurfaces[panel.id] = (node: stabiliser as SKNode, incidence: panel.incidence)
+                surfaceShapes[panel.id] = stabiliser
+            }
+        }
+    }
+
+    /// Thin aerofoil section, aerodynamic centre at quarter chord.
+    private func airfoil(_ panel: Panel, thickness: Double, camber: Double,
+                         fill: SKColor, atOrigin: Bool = false) -> SKShapeNode {
+        let c = panel.chord
+        let samples = 18
+        var upper: [CGPoint] = []
+        var lower: [CGPoint] = []
+        for i in 0...samples {
+            // Cosine spacing bunches points at the rounded leading edge.
+            let xi = 0.5 * (1 - cos(Double(i) / Double(samples) * .pi))
+            let yt = 5 * thickness * c * (0.2969 * xi.squareRoot() - 0.1260 * xi
+                - 0.3516 * xi * xi + 0.2843 * xi * xi * xi - 0.1036 * xi * xi * xi * xi)
+            let yc = camber * c * 4 * xi * (1 - xi)
+            let x = c / 4 - xi * c
+            upper.append(Units.point(x: x, y: yc + yt))
+            lower.append(Units.point(x: x, y: yc - yt))
+        }
+        let path = CGMutablePath()
+        path.addLines(between: upper + lower.reversed())
+        path.closeSubpath()
+        let shape = SKShapeNode(path: path)
+        shape.fillColor = fill
+        shape.strokeColor = Self.outline
+        shape.lineWidth = 1
+        shape.isAntialiased = true
+        shape.zRotation = CGFloat(panel.incidence)
+        if !atOrigin { shape.position = local(panel.x, panel.y) }
+        return shape
+    }
+
+    private func addFuselage(_ panel: Panel, boomEnd: Double?) {
+        let front = panel.x + panel.chord * 0.5
+        let back = min(boomEnd ?? (panel.x - panel.chord * 0.5), panel.x - panel.chord * 0.5)
+        let path = CGMutablePath()
+        path.move(to: local(front, -0.004))
+        path.addQuadCurve(to: local(front - 0.12, 0.048), control: local(front - 0.005, 0.044))
+        path.addLine(to: local(front - 0.42, 0.040))
+        path.addLine(to: local(front - 0.62, 0.016))
+        path.addLine(to: local(back, 0.013))
+        path.addLine(to: local(back, -0.010))
+        path.addLine(to: local(front - 0.62, -0.013))
+        path.addLine(to: local(front - 0.42, -0.034))
+        path.addLine(to: local(front - 0.12, -0.042))
+        path.addQuadCurve(to: local(front, -0.004), control: local(front - 0.01, -0.040))
+        path.closeSubpath()
+        let body = SKShapeNode(path: path)
+        body.fillColor = SKColor(red: 0.20, green: 0.45, blue: 0.85, alpha: 1)
+        body.strokeColor = Self.outline
+        body.lineWidth = 1
+        body.zPosition = 1
+        addChild(body)
+
+        let canopy = SKShapeNode(ellipseOf: CGSize(width: Units.points(0.15), height: Units.points(0.045)))
+        canopy.position = local(front - 0.15, 0.040)
+        canopy.fillColor = SKColor(red: 0.10, green: 0.16, blue: 0.28, alpha: 1)
+        canopy.strokeColor = Self.outline
+        canopy.lineWidth = 1
+        canopy.zPosition = 0.5
+        addChild(canopy)
+    }
+
+    private func fin(chord: Double) -> SKShapeNode {
+        let path = CGMutablePath()
+        let p = { (x: Double, y: Double) in Units.point(x: x, y: y) }
+        path.move(to: p(0.02, 0.010))
+        path.addLine(to: p(-0.07, 0.16))
+        path.addLine(to: p(-0.125, 0.16))
+        path.addLine(to: p(-0.125, 0.010))
+        path.closeSubpath()
+        let fin = SKShapeNode(path: path)
+        fin.fillColor = SKColor(red: 0.20, green: 0.45, blue: 0.85, alpha: 1)
+        fin.strokeColor = Self.outline
+        fin.lineWidth = 1
+        fin.zPosition = 0
+        return fin
+    }
+
+    /// The whole tail moves with the elevator, exactly as the model has it.
+    func update(elevator: Double) {
+        for (_, surface) in controlSurfaces {
+            surface.node.zRotation = CGFloat(surface.incidence + elevator)
+        }
+    }
+
+    // MARK: - Crash
+
+    func runCrashPuff() {
+        guard let parent else { return }
+        for i in 0..<7 {
+            let puff = SKShapeNode(circleOfRadius: Units.points(0.08))
+            puff.name = "crashPuff"
+            puff.fillColor = SKColor(red: 0.55, green: 0.45, blue: 0.32, alpha: 0.85)
+            puff.strokeColor = .clear
+            puff.position = CGPoint(x: position.x + CGFloat(i - 3) * 9, y: position.y + 4)
+            puff.zPosition = 11
+            parent.addChild(puff)
+            let drift = CGVector(dx: CGFloat(i - 3) * 14, dy: 30 + CGFloat(i % 3) * 12)
+            puff.run(.sequence([
+                .group([.move(by: drift, duration: 0.9), .scale(to: 3.2, duration: 0.9), .fadeOut(withDuration: 0.9)]),
+                .removeFromParent()
+            ]))
+        }
+    }
+
+    func clearCrash() {
+        parent?.children.filter { $0.name == "crashPuff" }.forEach { $0.removeFromParent() }
+    }
+}
