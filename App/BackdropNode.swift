@@ -52,13 +52,16 @@ final class BackdropNode: SKNode {
                 tile.yScale = shrink
             }
         }
-        sun.position = CGPoint(x: size.width * 0.32, y: size.height * 0.36)
+        // Left of the pitch gauge and below the distance readout, so it
+        // never sits behind either.
+        sun.position = CGPoint(x: size.width * 0.14, y: size.height * 0.24)
         for cloud in clouds {
             let span = size.width + 400
             var x = (cloud.baseX - cameraX * cloud.parallax).truncatingRemainder(dividingBy: span)
             if x < 0 { x += span }
-            cloud.node.position = CGPoint(x: x - span / 2,
-                                          y: max(groundY + 140, size.height * cloud.heightFraction))
+            // Low over the far hills, so they drop away below as the glider
+            // climbs, like the hills, and stay out from behind the meters.
+            cloud.node.position = CGPoint(x: x - span / 2, y: groundY + 60 + 500 * cloud.heightFraction)
         }
     }
 
@@ -133,12 +136,12 @@ final class BackdropNode: SKNode {
         addChild(sun)
     }
 
-    /// Big soft clouds far off, drifting by slowly. The small clouds that
+    /// Soft clouds far off, drifting by slowly. The small clouds that
     /// slide past at the glider's own speed are in the world, in
     /// `SceneryNode`.
     private func buildClouds() {
         let specs: [(x: CGFloat, h: CGFloat, w: CGFloat, parallax: CGFloat)] = [
-            (60, 0.30, 220, 0.06), (520, 0.18, 300, 0.05), (900, 0.38, 180, 0.07), (1300, 0.24, 260, 0.055)
+            (60, 0.22, 150, 0.06), (520, 0.12, 200, 0.05), (900, 0.30, 130, 0.07), (1300, 0.17, 180, 0.055)
         ]
         for spec in specs {
             let cloud = SKNode()
@@ -148,7 +151,8 @@ final class BackdropNode: SKNode {
             for p in puffs {
                 let puff = SKShapeNode(ellipseOf: CGSize(width: spec.w * p.r * 2, height: spec.w * p.r * 1.3))
                 puff.position = CGPoint(x: spec.w * p.dx, y: spec.w * p.dy)
-                puff.fillColor = SKColor(white: 1, alpha: 0.55)
+                // Faint, so the meters drawn over them stay easy to read.
+                puff.fillColor = SKColor(white: 1, alpha: 0.30)
                 puff.strokeColor = .clear
                 cloud.addChild(puff)
             }
