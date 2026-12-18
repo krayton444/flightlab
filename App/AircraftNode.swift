@@ -50,7 +50,7 @@ final class AircraftNode: SKNode {
                 let stabiliser = airfoil(panel, thickness: 0.10, camber: 0, fill: Self.wingColour, atOrigin: true)
                 stabiliser.zPosition = 1
                 group.addChild(stabiliser)
-                controlSurfaces[panel.id] = (stabiliser, panel.incidence)
+                controlSurfaces[panel.id] = (node: stabiliser as SKNode, incidence: panel.incidence)
                 surfaceShapes[panel.id] = stabiliser
             }
         }

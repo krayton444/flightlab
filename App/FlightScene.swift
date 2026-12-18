@@ -211,7 +211,7 @@ final class FlightScene: SKScene {
         let position = Units.point(x: state.x, y: max(state.y, 0))
         aircraft.position = position
         aircraft.zRotation = CGFloat(state.pitch)
-        aircraft.update(elevator: elevator, diagnostics: lastFrame?.diagnostics)
+        aircraft.update(elevator: elevator)
 
         followCamera(target: position)
 

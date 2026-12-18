@@ -20,7 +20,7 @@ final class GameModel {
     var phase: Phase = .ready
     private(set) var flightCount = 0
 
-    @ObservationIgnored let scene: FlightScene
+    let scene: FlightScene
     @ObservationIgnored private(set) var demo: DemoDirector?
 
     init() {

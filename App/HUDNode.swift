@@ -3,8 +3,8 @@ import SpriteKit
 /// Child-facing readouts: meters, not numbers.
 @MainActor
 final class HUDNode: SKNode {
-    private let altitude = MeterBar(title: "height", fill: SKColor(red: 0.25, green: 0.75, blue: 0.45, alpha: 1))
-    private let speed = MeterBar(title: "speed", fill: SKColor(red: 0.98, green: 0.72, blue: 0.20, alpha: 1))
+    private let altitudeBar = MeterBar(title: "height", fill: SKColor(red: 0.25, green: 0.75, blue: 0.45, alpha: 1))
+    private let speedBar = MeterBar(title: "speed", fill: SKColor(red: 0.98, green: 0.72, blue: 0.20, alpha: 1))
     private let stickGauge = StickGauge()
     private var maxAltitude = 40.0
     private var maxSpeed = 20.0
@@ -12,8 +12,8 @@ final class HUDNode: SKNode {
 
     override init() {
         super.init()
-        addChild(altitude)
-        addChild(speed)
+        addChild(altitudeBar)
+        addChild(speedBar)
         addChild(stickGauge)
     }
 
@@ -27,24 +27,24 @@ final class HUDNode: SKNode {
         self.stallSpeed = stallSpeed
         // The slow end of the speed meter is shaded: below here the wing can't
         // hold the glider up.
-        speed.setWarningBand(upTo: stallSpeed / maxSpeed)
+        speedBar.setWarningBand(upTo: stallSpeed / maxSpeed)
     }
 
     func layout(in size: CGSize) {
         let left = -size.width / 2 + 44
         let barHeight = min(260, size.height * 0.36)
-        altitude.layout(height: barHeight)
-        speed.layout(height: barHeight)
+        altitudeBar.layout(height: barHeight)
+        speedBar.layout(height: barHeight)
         stickGauge.layout(height: barHeight)
         let y = size.height / 2 - 36 - barHeight / 2
-        altitude.position = CGPoint(x: left, y: y)
-        speed.position = CGPoint(x: left + 62, y: y)
+        altitudeBar.position = CGPoint(x: left, y: y)
+        speedBar.position = CGPoint(x: left + 62, y: y)
         stickGauge.position = CGPoint(x: size.width / 2 - 60, y: y)
     }
 
     func update(altitude a: Double, speed v: Double, stick: Double) {
-        altitude.setFraction(a / maxAltitude)
-        speed.setFraction(v / maxSpeed, warning: v < stallSpeed)
+        altitudeBar.setFraction(a / maxAltitude)
+        speedBar.setFraction(v / maxSpeed, warning: v < stallSpeed)
         stickGauge.setStick(stick)
     }
 }
