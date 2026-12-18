@@ -113,6 +113,15 @@ final class FlightScene: SKScene {
     private let guessFlag = GuessFlagNode()
     private var drawnPlanZoom: CGFloat = 0
 
+    // Ghosts: other players' best flights (or his own, alone), flown
+    // alongside his in step with his clock. Hidden in the replay, which is
+    // for looking at his own flight.
+    private let ghostLayer = SKNode()
+    private var ghostNodes: [GhostNode] = []
+    /// Seconds since the throw, for the ghosts. Runs on after he has come
+    /// down, so a ghost that's still in the air finishes its flight.
+    private(set) var ghostClock = 0.0
+
     // The guess is a tap, and on a phone the whole course is a thin strip,
     // so the camera zooms in round his finger while it's down: the poles get
     // big and the flag follows his finger, to the foot. Lifting the finger
@@ -213,6 +222,8 @@ final class FlightScene: SKScene {
         addChild(aircraft)
         debris.zPosition = 10
         addChild(debris)
+        ghostLayer.zPosition = 7
+        addChild(ghostLayer)
 
         ghostLine.strokeColor = SKColor(white: 1, alpha: 0.6)
         ghostLine.lineCap = .round
@@ -486,6 +497,7 @@ final class FlightScene: SKScene {
         debris.clear()
         brokeUp = false
         sinceImpact = 0
+        ghostClock = 0
         aircraft.isHidden = false
         snapLiveZoom()
     }
@@ -531,7 +543,51 @@ final class FlightScene: SKScene {
         } else if isRunning {
             advance(by: dt)
         }
+        if isRunning {
+            ghostClock = simTime
+        } else if !isReplaying && !isPlanning && lastFrame != nil {
+            ghostClock += dt
+        }
         render()
+    }
+
+    // MARK: - Ghosts
+
+    struct Ghost {
+        let run: GhostRun
+        let colour: SKColor
+        let label: String
+    }
+
+    /// The ghosts to race on the next throw. Set on the planning screen.
+    func setGhosts(_ ghosts: [Ghost]) {
+        ghostLayer.removeAllChildren()
+        // Pins whose distance tags would overlap stack upwards.
+        var placed: [Double] = []
+        ghostNodes = ghosts.map { ghost in
+            let near = placed.filter { abs($0 - ghost.run.distance) < 40 }.count
+            placed.append(ghost.run.distance)
+            let node = GhostNode(run: ghost.run, colour: ghost.colour, label: ghost.label, stackIndex: near)
+            ghostLayer.addChild(node)
+            return node
+        }
+    }
+
+    /// This flight, kept so it can be raced as a ghost.
+    func ghostRun() -> GhostRun {
+        var samples = [GhostSample(t: 0, x: 0, y: Self.launchAltitude, pitch: 0)]
+        for (i, r) in recording.enumerated() where i % 6 == 5 || i == recording.count - 1 {
+            let s = r.frame.state
+            samples.append(GhostSample(t: r.time, x: s.x, y: max(s.y, 0), pitch: s.pitch))
+        }
+        return GhostRun(samples: samples, distance: max(0, state.x))
+    }
+
+    private func showGhosts(planning: Bool) {
+        ghostLayer.isHidden = isReplaying
+        guard !isReplaying else { return }
+        let scale = cameraNode.xScale
+        for node in ghostNodes { node.show(time: planning ? nil : ghostClock, scale: scale) }
     }
 
     /// Seconds left to hold the flight still for a CI screenshot.
@@ -605,6 +661,7 @@ final class FlightScene: SKScene {
             aircraft.zRotation = CGFloat(state.pitch)
             updateShadow(x: state.x, altitude: state.y, hidden: false)
             placePlanningCamera()
+            showGhosts(planning: true)
             return
         }
         let replayed = isReplaying ? replayFrame() : nil
@@ -650,6 +707,7 @@ final class FlightScene: SKScene {
             updateScenery()
         }
         showGuessFlag(model?.guess)
+        showGhosts(planning: false)
         // The feet readout: hidden under the end card, which shows the
         // numbers, and in the replay where it would sit on the angle wedge.
         var endCardUp = false

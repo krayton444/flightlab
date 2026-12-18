@@ -44,6 +44,19 @@ struct ContentView: View {
             .frame(width: isCompact ? 300 : 360)
     }
 
+    private var tapPrompt: some View {
+        Label("Tap where it'll land", systemImage: "hand.tap.fill")
+            .font(.system(size: isCompact ? 17 : 21, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(Color.orange.opacity(0.85), in: Capsule())
+            // A finger on it still picks a spot on the ground.
+            .allowsHitTesting(false)
+    }
+
     private var throwButton: some View {
         BigButton(title: "Throw it", systemImage: "paperplane.fill") {
             model.launch()
@@ -59,15 +72,14 @@ struct ContentView: View {
             // Planning: the whole course, his guess, and Throw once there is
             // one. No skipping the guess on the first throw.
             VStack {
-                Label("Tap where it'll land", systemImage: "hand.tap.fill")
-                    .font(.system(size: isCompact ? 17 : 21, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(Color.orange.opacity(0.85), in: Capsule())
-                    .padding(.top, isCompact ? 10 : 24)
-                    // A finger on it still picks a spot on the ground.
-                    .allowsHitTesting(false)
+                // Who's throwing beside the prompt where there's room,
+                // above it on a phone held upright.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { PlayersChip(model: model); tapPrompt }
+                    VStack(spacing: 8) { PlayersChip(model: model); tapPrompt }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, isCompact ? 10 : 24)
                 Spacer()
                 // The hangar beside Throw where there's room, above it on a
                 // phone held upright.
@@ -79,6 +91,20 @@ struct ContentView: View {
                 .reportFrame { model.scene.planningPanelFrame = $0 }
                 .padding(.bottom, isCompact ? 16 : 40)
             }
+            .overlay {
+                if model.showingPlayers {
+                    ZStack {
+                        // Dims the course and keeps a stray tap off it.
+                        Color.black.opacity(0.35)
+                            .ignoresSafeArea()
+                            .onTapGesture { model.showingPlayers = false }
+                        PlayersPanel(model: model)
+                            .padding(16)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: model.showingPlayers)
         case .flying:
             EmptyView()
         case .ended(let outcome):
@@ -301,16 +327,26 @@ private struct EndCard: View {
     let model: GameModel
     let outcome: GameModel.Outcome
     @Environment(\.compactLayout) private var compact
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// A phone on its side has no height to spare once the players' scores
+    /// are on the card, so the little flight picture goes.
+    private var showsPicture: Bool {
+        !(model.match.isMultiplayer && verticalSizeClass == .compact)
+    }
 
     var body: some View {
-        VStack(spacing: compact ? 14 : 20) {
+        VStack(spacing: compact ? 12 : 20) {
+            if model.match.isMultiplayer {
+                RoundWinner(model: model)
+            }
             Text(outcome == .landed ? "Landed" : "Crashed")
                 .font(.system(size: compact ? 34 : 44, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-            if let result = model.lastResult {
+            if showsPicture, let result = model.lastResult {
                 GuessComparison(flown: model.lastFlownPath, result: result)
                     .frame(maxWidth: compact ? 320 : 440)
                     .frame(height: compact ? 74 : 104)
@@ -319,6 +355,10 @@ private struct EndCard: View {
                 .frame(maxWidth: compact ? 320 : 440)
             if let result = model.lastResult {
                 StarRow(stars: result.stars, size: compact ? 30 : 38)
+            }
+            if model.match.isMultiplayer {
+                Standings(model: model)
+                    .frame(maxWidth: compact ? 320 : 440)
             }
             // Side by side when they fit; otherwise one above the other, each
             // a full-width capsule, so a label is never broken across lines.
@@ -340,9 +380,7 @@ private struct EndCard: View {
         BigButton(title: "Watch replay", systemImage: "play.circle.fill", colour: .blue, stretch: stretch) {
             model.openReplay()
         }
-        BigButton(title: "Fly again", systemImage: "arrow.counterclockwise", stretch: stretch) {
-            model.plan()
-        }
+        NextTurnButton(model: model, stretch: stretch)
     }
 }
 
@@ -354,7 +392,7 @@ struct FlightNumbers: View {
     var body: some View {
         HStack(spacing: compact ? 8 : 12) {
             tile("flew", FeetText.feet(model.lastDistance))
-            if let best = model.bestDistance {
+            if let best = model.shownBest {
                 tile("best", FeetText.feet(best), highlight: model.lastWasBest)
             }
             if let result = model.lastResult {
@@ -522,6 +560,220 @@ extension View {
                 Color.clear.onChange(of: geo.frame(in: .global), initial: true) { _, frame in
                     action(frame)
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Players
+
+/// On the planning screen: how many are playing and whose turn it is. Tap
+/// to change players or colours.
+struct PlayersChip: View {
+    let model: GameModel
+    @Environment(\.compactLayout) private var compact
+
+    var body: some View {
+        Button {
+            model.showingPlayers = true
+        } label: {
+            HStack(spacing: 8) {
+                if model.match.isMultiplayer {
+                    let player = model.match.currentPlayer
+                    Circle().fill(player.colour.colour)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .frame(width: 20, height: 20)
+                    Text("\(player.colour.name)'s turn")
+                } else {
+                    Image(systemName: "person.fill")
+                    Text("1 player")
+                }
+            }
+            .font(.system(size: compact ? 17 : 21, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.6), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(model.match.isMultiplayer
+            ? "\(model.match.currentPlayer.colour.name)'s turn. Change players"
+            : "One player. Change players")
+    }
+}
+
+/// How many are playing, one to four, and each player's colour. Passing the
+/// device round, each player races the others' best flights.
+struct PlayersPanel: View {
+    let model: GameModel
+    @Environment(\.compactLayout) private var compact
+
+    var body: some View {
+        VStack(spacing: compact ? 12 : 18) {
+            Text("Players")
+                .font(.system(size: compact ? 24 : 30, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+            HStack(spacing: 10) {
+                ForEach(1 ... Match.maxPlayers, id: \.self) { count in
+                    let chosen = model.match.players.count == count
+                    Button {
+                        model.setPlayerCount(count)
+                    } label: {
+                        Text("\(count)")
+                            .font(.system(size: compact ? 24 : 30, weight: .heavy, design: .rounded))
+                            .frame(width: compact ? 52 : 64, height: compact ? 52 : 64)
+                            .foregroundStyle(chosen ? Color.black : Color.white)
+                            .background(chosen ? Color.white : Color.white.opacity(0.2), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(count == 1 ? "1 player" : "\(count) players")
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+            if model.match.isMultiplayer {
+                HStack(alignment: .top, spacing: compact ? 10 : 16) {
+                    ForEach(model.match.players.indices, id: \.self) { i in
+                        colourPicker(i)
+                    }
+                }
+                Text("Tap a colour to change it")
+                    .font(.system(size: compact ? 13 : 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.8))
+            } else {
+                Text("Race your best flight")
+                    .font(.system(size: compact ? 15 : 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            HStack(spacing: 12) {
+                if model.match.isMultiplayer && model.match.players.contains(where: { $0.flights > 0 }) {
+                    BigButton(title: "Start over", systemImage: "arrow.uturn.backward", colour: .gray) {
+                        model.startOver()
+                    }
+                }
+                BigButton(title: "Done", systemImage: "checkmark") {
+                    model.showingPlayers = false
+                }
+            }
+        }
+        .padding(compact ? 18 : 28)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func colourPicker(_ i: Int) -> some View {
+        let player = model.match.players[i]
+        return Button {
+            model.cycleColour(of: i)
+        } label: {
+            VStack(spacing: 4) {
+                Circle().fill(player.colour.colour)
+                    .overlay(Circle().stroke(.white, lineWidth: 3))
+                    .frame(width: compact ? 44 : 56, height: compact ? 44 : 56)
+                Text(player.colour.name)
+                    .font(.system(size: compact ? 14 : 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(minWidth: compact ? 56 : 68)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Player \(i + 1), \(player.colour.name). Change colour")
+    }
+}
+
+/// Fly again, or with others, hand over to whoever's next.
+struct NextTurnButton: View {
+    let model: GameModel
+    var stretch = false
+
+    var body: some View {
+        if model.match.isMultiplayer {
+            let next = model.match.nextPlayer
+            BigButton(title: "\(next.colour.name)'s turn", systemImage: "arrow.right.circle.fill",
+                      colour: next.colour.colour, stretch: stretch) {
+                model.plan()
+            }
+        } else {
+            BigButton(title: "Fly again", systemImage: "arrow.counterclockwise", stretch: stretch) {
+                model.plan()
+            }
+        }
+    }
+}
+
+/// Once everyone has had a turn: who's farthest, with a trophy.
+struct RoundWinner: View {
+    let model: GameModel
+    @Environment(\.compactLayout) private var compact
+
+    var body: some View {
+        let winners = model.roundWinners
+        if !winners.isEmpty {
+            let names = winners.map { model.match.players[$0].colour.name }
+            let colour = model.match.players[winners[0]].colour.colour
+            HStack(spacing: 10) {
+                Image(systemName: "trophy.fill")
+                    .foregroundStyle(.yellow)
+                    .shadow(color: .orange.opacity(0.8), radius: 5)
+                Text(winners.count == 1
+                     ? "\(names[0]) wins round \(model.finishedRound)!"
+                     : "\(names.formatted(.list(type: .and))) tie round \(model.finishedRound)!")
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .font(.system(size: compact ? 22 : 28, weight: .heavy, design: .rounded))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(colour, in: Capsule())
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        }
+    }
+}
+
+/// Every player's best so far, in turn order, with a crown on the leader and
+/// a ring round whoever just flew.
+struct Standings: View {
+    let model: GameModel
+    @Environment(\.compactLayout) private var compact
+
+    private static func spoken(_ player: Player, leading: Bool) -> String {
+        let best = player.best.map { FeetText.feet($0.distance) } ?? "none yet"
+        return "\(player.colour.name), best \(best)" + (leading ? ", in the lead" : "")
+    }
+
+    var body: some View {
+        let leaders = model.match.leaders
+        HStack(spacing: compact ? 6 : 10) {
+            ForEach(model.match.players.indices, id: \.self) { i in
+                let player = model.match.players[i]
+                VStack(spacing: 2) {
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: compact ? 13 : 16, weight: .bold))
+                        .foregroundStyle(.yellow)
+                        .opacity(leaders.contains(i) ? 1 : 0)
+                    HStack(spacing: 5) {
+                        Circle().fill(player.colour.colour)
+                            .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                            .frame(width: compact ? 12 : 14, height: compact ? 12 : 14)
+                        Text(player.best.map { FeetText.feet($0.distance) } ?? "–")
+                            .font(.system(size: compact ? 15 : 19, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, compact ? 5 : 7)
+                    .frame(maxWidth: .infinity)
+                    .background(player.colour.colour.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .stroke(.white, lineWidth: i == model.match.current ? 2 : 0))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.spoken(player, leading: leaders.contains(i)))
             }
         }
     }

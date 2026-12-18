@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import FlightCore
+import SpriteKit
 
 /// App state shared between the SwiftUI shell and the SpriteKit scene.
 @MainActor
@@ -46,6 +47,35 @@ final class GameModel {
 
     var canThrow: Bool { guess != nil }
 
+    // Players (pass-and-play). One to four take turns on this device. Alone,
+    // he races his own best flight, kept between launches; with others, each
+    // races everyone else's best, and a game lasts until the player count
+    // changes or they start over.
+    private(set) var match = Match(playerCount: 1)
+    /// The players panel is open on the planning screen.
+    var showingPlayers = false
+    /// What each player had set up when they passed the device on: their
+    /// guess, their ballast and their last flight, given back on their turn.
+    private struct Seat {
+        var guess: LandingGuess?
+        var ballast: Double
+        var lastFlownPath: [PathPoint] = []
+    }
+    private var seats: [Seat] = []
+    /// Set after the last player in a round has flown: who's ahead.
+    private(set) var roundWinners: [Int] = []
+    /// The round that `roundWinners` is for.
+    private(set) var finishedRound = 0
+    private static let ghostKey = "FLBestGhost"
+    /// Alone, his best is a gold ghost: the mark to beat.
+    static let soloGhostColour = SKColor(red: 1.0, green: 0.78, blue: 0.15, alpha: 1)
+
+    /// The best distance to show on the end card: alone, his best ever;
+    /// with others, the current player's best in this game.
+    var shownBest: Double? {
+        match.isMultiplayer ? match.currentPlayer.best?.distance : bestDistance
+    }
+
     // Ballast (M4). The centre of gravity he sets with the slider in the
     // hangar. It starts nose-heavy: steady and easy, but steep and short, so
     // there is distance to win by sliding the weight back, and a cliff past
@@ -90,12 +120,90 @@ final class GameModel {
         } else if UserDefaults.standard.object(forKey: Self.bestKey) != nil {
             bestDistance = UserDefaults.standard.double(forKey: Self.bestKey)
         }
+        restoreSoloGhost()
+        refreshGhosts()
+    }
+
+    // MARK: - Players
+
+    /// One to four players. A new count starts a new game; going back to
+    /// one brings back his own best ghost.
+    func setPlayerCount(_ count: Int) {
+        let count = min(max(count, 1), Match.maxPlayers)
+        guard count != match.players.count, phase == .ready else { return }
+        let colours = match.players.map(\.colour)
+        let mine = Seat(guess: guess, ballast: ballast, lastFlownPath: lastFlownPath)
+        match = Match(playerCount: count, colours: colours)
+        seats = (0 ..< count).map { i in i == 0 ? mine : Seat(guess: nil, ballast: Self.startingBallast) }
+        roundWinners = []
+        finishedRound = 0
+        if count == 1 { restoreSoloGhost() }
+        refreshGhosts()
+    }
+
+    /// Gives a player the next free colour.
+    func cycleColour(of index: Int) {
+        match.cycleColour(of: index)
+        refreshGhosts()
+    }
+
+    /// Same players and colours, scores wiped, first player's turn.
+    func startOver() {
+        guard match.isMultiplayer, phase == .ready else { return }
+        saveSeat()
+        match.startOver()
+        roundWinners = []
+        finishedRound = 0
+        loadSeat()
+        refreshGhosts()
+    }
+
+    func colourName(of index: Int) -> String { match.players[index].colour.name }
+
+    private func restoreSoloGhost() {
+        guard demo == nil, !match.isMultiplayer,
+              let data = UserDefaults.standard.data(forKey: Self.ghostKey),
+              let run = try? JSONDecoder().decode(GhostRun.self, from: data) else { return }
+        match.restoreBest(run, for: 0)
+    }
+
+    private func refreshGhosts() {
+        let solo = !match.isMultiplayer
+        scene.setGhosts(match.ghosts.map { ghost in
+            let colour = match.players[ghost.player].colour
+            return FlightScene.Ghost(run: ghost.run,
+                                     colour: solo ? Self.soloGhostColour : colour.skColour,
+                                     label: solo ? "Your best" : colour.name)
+        })
+    }
+
+    private func saveSeat() {
+        guard seats.indices.contains(match.current) else { return }
+        seats[match.current] = Seat(guess: guess, ballast: ballast, lastFlownPath: lastFlownPath)
+    }
+
+    private func loadSeat() {
+        guard seats.indices.contains(match.current) else { return }
+        let seat = seats[match.current]
+        guess = seat.guess
+        ballast = seat.ballast
+        lastFlownPath = seat.lastFlownPath
+        lastResult = nil
+    }
+
+    /// Hands the device to the next player.
+    private func passTurn() {
+        saveSeat()
+        match.passTurn()
+        loadSeat()
+        roundWinners = []
     }
 
     /// Launch, or relaunch, from the cliff edge. Immediate, so a crash costs
     /// the player under two seconds.
     func launch(autopilot: Autopilot? = nil) {
         isReplayPlaying = false
+        showingPlayers = false
         flightCount += 1
         scene.launch(autopilot: autopilot)
         phase = .flying
@@ -112,6 +220,17 @@ final class GameModel {
             if demo == nil { UserDefaults.standard.set(distance, forKey: Self.bestKey) }
         }
         lastResult = guess.map { LandingResult(guess: $0, flownDistance: distance) }
+        let run = scene.ghostRun()
+        let newGhost = match.record(run)
+        if match.isMultiplayer {
+            lastWasBest = newGhost
+            if match.isLastInRound {
+                roundWinners = match.leaders
+                finishedRound = match.round
+            }
+        } else if newGhost, demo == nil, let data = try? JSONEncoder().encode(run) {
+            UserDefaults.standard.set(data, forKey: Self.ghostKey)
+        }
         phase = .ended(outcome)
         demo?.flightEnded(outcome)
     }
@@ -126,11 +245,15 @@ final class GameModel {
         phase = .replay
     }
 
-    /// Back to the planning screen, for the next throw.
+    /// Back to the planning screen, for the next throw: the next player's,
+    /// when there's more than one.
     func plan() {
         isReplayPlaying = false
+        let afterFlight = phase != .ready
         phase = .ready
         scene.enterPlanning()
+        if afterFlight && match.isMultiplayer { passTurn() }
+        refreshGhosts()
     }
 
     func closeReplay() {

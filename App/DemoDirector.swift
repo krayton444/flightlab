@@ -212,6 +212,50 @@ final class DemoDirector {
                 Step(name: "replay at 7.3 s, nose up again", isReady: wait(1.5)) { _ in },
                 Step(name: "done", isReady: wait(14)) { _ in }
             ]
+        case "ghosts":
+            // Three players passing the device round. Blue throws hands-off
+            // at the best balance; Green nose-heavy, racing Blue's ghost;
+            // Purple with a few stick moves, racing both. Purple's end card
+            // is the end of round 1, with a winner.
+            let flown = { (t: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.simTime ?? 0) >= t } }
+            let guess = { (metres: Double) in { (d: DemoDirector) -> Void in d.model?.scene.setGuess(metres: metres) } }
+            let standings = { (d: DemoDirector) -> Void in
+                guard let m = d.model else { return }
+                for p in m.match.players {
+                    NSLog("FLDemo %@ best %.0f m", p.colour.name as NSString, p.best?.distance ?? -1)
+                }
+                NSLog("FLDemo leaders %@", m.match.leaders.map { m.colourName(of: $0) }.joined(separator: ", ") as NSString)
+            }
+            let nextTurn = { (cg: Double, metres: Double) in { (d: DemoDirector) -> Void in
+                d.model?.plan()
+                d.model?.ballast = cg
+                guess(metres)(d)
+            } }
+            return [
+                Step(name: "", isReady: wait(1.5)) { d in
+                    d.model?.setPlayerCount(3)
+                    d.model?.showingPlayers = true
+                },
+                Step(name: "players: three picked", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: waitForShot(4)) { d in
+                    d.model?.showingPlayers = false
+                    guess(370)(d)
+                },
+                Step(name: "plan: Blue's turn", isReady: wait(1.5)) { _ in },
+                Step(name: "Blue throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "end card, Blue", isReady: afterEnd(2.5), action: standings),
+                Step(name: "", isReady: afterEnd(16), action: nextTurn(GameModel.startingBallast, 300)),
+                Step(name: "plan: Green's turn, Blue's ghost", isReady: wait(1.5)) { _ in },
+                Step(name: "Green throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "flying with Blue's ghost", isReady: flown(10)) { $0.model?.scene.demoHold = 12 },
+                Step(name: "end card, Green", isReady: afterEnd(2.5), action: standings),
+                Step(name: "", isReady: afterEnd(16), action: nextTurn(Catalog.ballastSweetSpot, 340)),
+                Step(name: "plan: Purple's turn, two ghosts", isReady: wait(1.5)) { _ in },
+                Step(name: "Purple throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: gentle) },
+                Step(name: "flying with two ghosts", isReady: flown(14)) { $0.model?.scene.demoHold = 12 },
+                Step(name: "end card, round winner", isReady: afterEnd(2.5), action: standings),
+                Step(name: "done", isReady: afterEnd(16)) { _ in }
+            ]
         case "crash":
             // Nose it into the ground hard enough to break it up, look at the
             // wreck, then watch the breakup back at quarter speed, stopping
