@@ -96,9 +96,9 @@ final class DemoDirector {
                         d.write(String(format: "deepest stall at %.3f s", t))
                     }
                 },
-                Step(name: "scrub to 3.4 s, nose coming up", isReady: wait(4)) { $0.model?.replayTime = 3.4 },
-                Step(name: "scrub to 6.3 s, flying again", isReady: wait(4)) { $0.model?.replayTime = 6.3 },
-                Step(name: "done", isReady: wait(4)) { _ in }
+                Step(name: "scrub to 3.4 s, nose coming up", isReady: wait(8)) { $0.model?.replayTime = 3.4 },
+                Step(name: "scrub to 6.3 s, flying again", isReady: wait(8)) { $0.model?.replayTime = 6.3 },
+                Step(name: "done", isReady: wait(8)) { _ in }
             ]
         default:
             return [
