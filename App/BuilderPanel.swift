@@ -100,6 +100,9 @@ struct BuilderPanel: View {
         .fixedSize(horizontal: false, vertical: verticalSizeClass != .compact)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: compact ? 20 : 26))
         .onAppear { name = model.plane.name }
+        // A name set somewhere else (another player's turn, the demo) shows
+        // here too, so closing the panel can't write the old one back.
+        .onChange(of: model.plane.name) { _, new in name = new }
         .onDisappear(perform: commitName)
     }
 

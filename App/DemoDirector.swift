@@ -172,7 +172,7 @@ final class DemoDirector {
                 },
                 Step(name: "hangar: balanced for the heavy nose", isReady: wait(1.5)) { _ in },
                 Step(name: "throw hands-off", isReady: waitForShot(6)) { $0.model?.launch(autopilot: Autopilot([])) },
-                Step(name: "flying past a star flag", isReady: flown(24)) { $0.model?.scene.demoHold = 12 },
+                Step(name: "flying with the heavy nose", isReady: flown(10)) { $0.model?.scene.demoHold = 12 },
                 Step(name: "end card, Hawk", isReady: afterEnd(2.5), action: result),
                 Step(name: "", isReady: afterEnd(16)) { d in
                     d.model?.plan()
@@ -268,6 +268,10 @@ final class DemoDirector {
                     nextTurn(Catalog.ballastSweetSpot)(d)
                     d.model?.plane = Plane(name: "Purple Jet", build: PlaneBuild(wing: .large),
                                            bodyPaint: .purple, wingPaint: .white)
+                },
+                Step(name: "", isReady: { d in d.sinceLastStep >= 1.5 && !(d.model?.checkingBands ?? true) }) { d in
+                    guard let m = d.model else { return }
+                    m.ballast = HandsOff.middleOfSteady(m.bands) ?? Catalog.ballastSweetSpot
                 },
                 Step(name: "plan: Purple's turn, two ghosts", isReady: wait(1.5)) { _ in },
                 Step(name: "Purple throws", isReady: waitForShot(4)) { $0.model?.launch(autopilot: gentle) },
