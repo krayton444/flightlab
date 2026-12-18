@@ -70,10 +70,12 @@ final class SceneryNode: SKNode {
             node.addChild(bush)
         }
 
-        for _ in 0..<3 {
+        // Enough clouds that one is nearly always on screen: high up, they
+        // are the only thing that shows the glider is moving.
+        for _ in 0..<7 {
             let cx = x0 + rng.next(in: 0...Self.chunkWidth)
-            let cy = rng.next(in: 3...48)
-            node.addChild(cloud(at: Units.point(x: cx, y: cy), size: rng.next(in: 1.5...3.5), rng: &rng))
+            let cy = rng.next(in: 3...45)
+            node.addChild(cloud(at: Units.point(x: cx, y: cy), size: rng.next(in: 1.2...3.2), rng: &rng))
         }
         return node
     }
