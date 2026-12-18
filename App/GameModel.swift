@@ -38,6 +38,30 @@ final class GameModel {
 
     var canThrow: Bool { prediction?.isUsable ?? false }
 
+    // Ballast (M4). The centre of gravity he sets with the slider in the
+    // hangar. It starts nose-heavy: steady and easy, but steep and short, so
+    // there is distance to win by sliding the weight back, and a cliff past
+    // the best spot where it porpoises and then tumbles.
+    nonisolated static let startingBallast = -0.035
+    /// Aft of this it porpoises (measured, see Docs/PHYSICS.md); aft of
+    /// `Catalog.ballastDepartureThreshold` it tumbles.
+    nonisolated static let porpoiseThreshold = -0.058
+    var ballast: Double = GameModel.startingBallast {
+        didSet { scene.setBallast(centreOfGravityX: ballast) }
+    }
+    var stability: Ballast.Stability {
+        Ballast.stability(centreOfGravity: ballast, departsAft: Catalog.ballastDepartureThreshold,
+                          porpoisesAft: Self.porpoiseThreshold)
+    }
+    /// Fill of the stability meter: static margin against the margin with
+    /// the weight all the way forward.
+    var stabilityFraction: Double {
+        Ballast.meterFraction(staticMargin: Catalog.referenceGlider(centreOfGravityX: ballast).staticMargin,
+                              fullForwardMargin: Self.fullForwardMargin)
+    }
+    nonisolated static let fullForwardMargin =
+        Catalog.referenceGlider(centreOfGravityX: Catalog.ballastRange.upperBound).staticMargin
+
     // Replay state. The scene advances `replayTime` while playing; the
     // scrubber sets it directly.
     var replayTime = 0.0

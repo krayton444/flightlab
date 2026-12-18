@@ -19,6 +19,7 @@ final class ReplayOverlayNode: SKNode {
     static let weightColour = SKColor(white: 0.25, alpha: 0.9)
     static let attachedGreen = SKColor(red: 0.20, green: 0.80, blue: 0.35, alpha: 1)
     static let nearStallOrange = SKColor(red: 1.0, green: 0.60, blue: 0.10, alpha: 1)
+    static let neutralPointBlue = SKColor(red: 0.10, green: 0.35, blue: 0.95, alpha: 1)
 
     /// Arrow lengths. One scale for every force, so lift against weight and
     /// lift against drag are true ratios. The glider's weight draws a little
@@ -44,6 +45,11 @@ final class ReplayOverlayNode: SKNode {
     private let weightArrow = SKShapeNode()
     private var liftArrows: [String: SKShapeNode] = [:]
     private var dragArrows: [String: SKShapeNode] = [:]
+    /// Centre of gravity and neutral point on the glider's own axis, and the
+    /// gap between them: the stability margin as a distance you can see.
+    private let marginLine = SKShapeNode()
+    private let cgMarker = ReplayOverlayNode.makeCGMarker()
+    private let npMarker = SKShapeNode()
 
     init(airframe: Airframe) {
         self.airframe = airframe
@@ -73,6 +79,20 @@ final class ReplayOverlayNode: SKNode {
         weightArrow.zPosition = 2
         addChild(weightArrow)
 
+        marginLine.lineCap = .round
+        marginLine.zPosition = 6
+        addChild(marginLine)
+        let diamond = CGMutablePath()
+        diamond.addLines(between: [CGPoint(x: 0, y: 10), CGPoint(x: 8, y: 0), CGPoint(x: 0, y: -10), CGPoint(x: -8, y: 0)])
+        diamond.closeSubpath()
+        npMarker.path = diamond
+        npMarker.fillColor = Self.neutralPointBlue
+        npMarker.strokeColor = .white
+        npMarker.zPosition = 7
+        addChild(npMarker)
+        cgMarker.zPosition = 8
+        addChild(cgMarker)
+
         velocityArrow.fillColor = Self.velocityColour
         velocityArrow.strokeColor = SKColor(white: 0.2, alpha: 0.8)
         velocityArrow.zPosition = 4
@@ -84,6 +104,33 @@ final class ReplayOverlayNode: SKNode {
         chordLine.lineWidth = screen(3)
         angleLabel.setScale(screen(26) / 72)
         velocityArrow.lineWidth = screen(1.5)
+        cgMarker.setScale(screen(1))
+        npMarker.setScale(screen(1))
+        npMarker.lineWidth = 2
+        marginLine.lineWidth = screen(5)
+    }
+
+    /// The usual centre-of-gravity symbol: a circle in black and white
+    /// quarters, 10 points across before scaling.
+    static func makeCGMarker() -> SKNode {
+        let node = SKNode()
+        let r: CGFloat = 10
+        for q in 0..<4 {
+            let wedge = CGMutablePath()
+            wedge.move(to: .zero)
+            wedge.addArc(center: .zero, radius: r, startAngle: CGFloat(q) * .pi / 2,
+                         endAngle: CGFloat(q + 1) * .pi / 2, clockwise: false)
+            wedge.closeSubpath()
+            let shape = SKShapeNode(path: wedge)
+            shape.fillColor = q % 2 == 0 ? .black : .white
+            shape.strokeColor = .clear
+            node.addChild(shape)
+        }
+        let ring = SKShapeNode(circleOfRadius: r)
+        ring.strokeColor = .black
+        ring.lineWidth = 1.5
+        node.addChild(ring)
+        return node
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -165,9 +212,34 @@ final class ReplayOverlayNode: SKNode {
             angleLabel.fontColor = colour.mixed(with: .black, amount: 0.25)
         }
 
+        // CG at the state's position; the neutral point along the body axis.
+        let np = airframe.neutralPointX - airframe.centreOfGravityX
+        let npPoint = CGPoint(x: cg.x + Units.points(np * cos(pitch)), y: cg.y + Units.points(np * sin(pitch)))
+        cgMarker.position = cg
+        cgMarker.zRotation = CGFloat(pitch)
+        npMarker.position = npPoint
+        npMarker.zRotation = CGFloat(pitch)
+        let margin = CGMutablePath()
+        margin.move(to: cg)
+        margin.addLine(to: npPoint)
+        marginLine.path = margin
+        marginLine.strokeColor = Self.marginColour(for: airframe).withAlphaComponent(0.85)
+
         let weight = airframe.mass * Physics.gravity
         weightArrow.path = Self.arrow(from: cg, angle: -.pi / 2,
                                       length: Units.points(weight * Self.metresPerNewton), width: screen(9))
+    }
+
+    /// Green with a healthy gap between the balance point and the neutral
+    /// point, orange where it starts to porpoise, red where it departs.
+    static func marginColour(for airframe: Airframe) -> SKColor {
+        switch Ballast.stability(centreOfGravity: airframe.centreOfGravityX,
+                                 departsAft: Catalog.ballastDepartureThreshold,
+                                 porpoisesAft: GameModel.porpoiseThreshold) {
+        case .steady: attachedGreen
+        case .twitchy: nearStallOrange
+        case .tumbles: stallRed
+        }
     }
 
     /// Green while the flow is well attached, orange approaching the break,

@@ -32,6 +32,9 @@ final class DemoDirector {
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         log = try? FileHandle(forWritingTo: logURL)
         steps = Self.script(named: mode)
+        // The earlier scripts were written for the best balance; only the
+        // ballast script starts from the game's nose-heavy default.
+        if mode != "m4" { model.ballast = Catalog.ballastSweetSpot }
         write("demo \(mode) started")
     }
 
@@ -155,6 +158,55 @@ final class DemoDirector {
                     d.model?.replayTime = 3
                 },
                 Step(name: "done", isReady: wait(8)) { _ in }
+            ]
+        case "m4":
+            // Three balances, each predicted and flown hands-off: the
+            // nose-heavy start (steady, short), the best spot (long), and
+            // too far back (it pitches up, stalls and tumbles). The replay of
+            // the last one stops where the balance point has moved behind
+            // the neutral point's safe margin.
+            let guess = { (points: [(Double, Double)]) in
+                { (d: DemoDirector) -> Void in
+                    var line = PredictedPath(start: PathPoint(x: 0, y: FlightScene.launchAltitude))
+                    for (x, y) in points { line.extend(to: PathPoint(x: x, y: y)) }
+                    line.finish()
+                    d.model?.scene.setPrediction(line)
+                }
+            }
+            let result = { (d: DemoDirector) -> Void in
+                guard let m = d.model else { return }
+                let r = m.lastResult
+                d.write(String(format: "balance %.3f m, flew %.0f m, %d stars",
+                               m.ballast, m.lastFlownPath.last?.x ?? 0, r?.stars ?? -1))
+            }
+            let balance = { (cg: Double) in { (d: DemoDirector) -> Void in d.model?.ballast = cg } }
+            return [
+                Step(name: "plan: nose-heavy start, guess", isReady: wait(1.5),
+                     action: guess([(80, 22), (200, 10), (300, 0)])),
+                Step(name: "hangar: steady, weight forward", isReady: wait(2.5)) { _ in },
+                Step(name: "throw nose-heavy", isReady: wait(2)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "end card, nose-heavy", isReady: afterEnd(2.5), action: result),
+                Step(name: "plan again", isReady: afterEnd(7)) { $0.model?.plan() },
+                Step(name: "slide the weight back", isReady: wait(2), action: balance(Catalog.ballastSweetSpot)),
+                Step(name: "guess further", isReady: wait(2),
+                     action: guess([(60, 26), (160, 18), (270, 8), (370, 0)])),
+                Step(name: "hangar: best balance", isReady: wait(2.5)) { _ in },
+                Step(name: "throw best balance", isReady: wait(2)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "end card, best balance", isReady: afterEnd(2.5), action: result),
+                Step(name: "plan again", isReady: afterEnd(7)) { $0.model?.plan() },
+                Step(name: "slide the weight too far back", isReady: wait(2), action: balance(-0.072)),
+                Step(name: "hangar: tumbles", isReady: wait(2.5)) { _ in },
+                Step(name: "throw tail-heavy", isReady: wait(2)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "end card, tail-heavy", isReady: afterEnd(2.5), action: result),
+                Step(name: "replay, nose pitching up", isReady: afterEnd(7)) { d in
+                    d.model?.openReplay()
+                    d.model?.isReplayPlaying = false
+                    d.model?.replayTime = 2.0
+                },
+                Step(name: "replay at 2 s, nose up and slowing", isReady: wait(6)) { _ in },
+                Step(name: "scrub to 7.3 s, second pitch-up", isReady: wait(2)) { $0.model?.replayTime = 7.3 },
+                Step(name: "replay at 7.3 s", isReady: wait(6)) { _ in },
+                Step(name: "done", isReady: wait(3)) { _ in }
             ]
         case "crash":
             // Nose it into the ground hard enough to break it up, look at the

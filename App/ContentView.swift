@@ -1,5 +1,6 @@
 import SwiftUI
 import SpriteKit
+import FlightCore
 
 struct ContentView: View {
     let model: GameModel
@@ -38,6 +39,19 @@ struct ContentView: View {
         }
     }
 
+    private var hangar: some View {
+        HangarPanel(model: model)
+            .frame(width: isCompact ? 300 : 360)
+    }
+
+    private var throwButton: some View {
+        BigButton(title: "Throw it", systemImage: "paperplane.fill") {
+            model.launch()
+        }
+        .disabled(!model.canThrow)
+        .opacity(model.canThrow ? 1 : 0.4)
+    }
+
     @ViewBuilder
     private var overlay: some View {
         switch model.phase {
@@ -53,12 +67,15 @@ struct ContentView: View {
                     .background(Color.orange.opacity(0.85), in: Capsule())
                     .padding(.top, isCompact ? 10 : 24)
                 Spacer()
-                BigButton(title: "Throw it", systemImage: "paperplane.fill") {
-                    model.launch()
+                // The hangar beside Throw where there's room, above it on a
+                // phone held upright.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 20) { hangar; throwButton }
+                    VStack(spacing: 12) { hangar; throwButton }
                 }
-                .disabled(!model.canThrow)
-                .opacity(model.canThrow ? 1 : 0.4)
-                .padding(.bottom, isCompact ? 24 : 48)
+                .padding(.horizontal, 16)
+                .reportFrame { model.scene.planningPanelFrame = $0 }
+                .padding(.bottom, isCompact ? 16 : 40)
             }
         case .flying:
             EmptyView()
@@ -68,6 +85,193 @@ struct ContentView: View {
         case .replay:
             ReplayControls(model: model)
         }
+    }
+}
+
+/// The hangar (M4): where the lead weight sits, the glider balanced on it,
+/// and how steady that makes it. No numbers: the seesaw shows the balance
+/// point moving, the meter shows how much stability is left.
+struct HangarPanel: View {
+    @Bindable var model: GameModel
+    @Environment(\.compactLayout) private var compact
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+            BalanceView(centreOfGravity: model.ballast)
+                .frame(height: compact ? 46 : 58)
+            BallastTrack(value: $model.ballast)
+                .frame(height: 30)
+            HStack(spacing: 10) {
+                StabilityMeter(fraction: model.stabilityFraction, stability: model.stability)
+                    .frame(height: 12)
+                Text(Self.word(for: model.stability))
+                    .font(.system(size: compact ? 14 : 16, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Self.colour(for: model.stability))
+                    .frame(width: compact ? 66 : 76, alignment: .leading)
+            }
+        }
+        .padding(compact ? 10 : 14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    static func word(for stability: Ballast.Stability) -> String {
+        switch stability {
+        case .steady: "Steady"
+        case .twitchy: "Wobbly"
+        case .tumbles: "Tumbles"
+        }
+    }
+
+    static func colour(for stability: Ballast.Stability) -> Color {
+        switch stability {
+        case .steady: .green
+        case .twitchy: .orange
+        case .tumbles: .red
+        }
+    }
+}
+
+/// The glider side on, nose right, balanced on a triangle under its centre
+/// of gravity, with the lead block where it has to be and a blue diamond at
+/// the neutral point. The gap between triangle and diamond is the margin.
+struct BalanceView: View {
+    let centreOfGravity: Double
+
+    /// Body x shown, tail to nose.
+    static let minX = -0.82, maxX = 0.36
+
+    var body: some View {
+        Canvas { context, size in
+            let w = Double(size.width), h = Double(size.height)
+            func x(_ body: Double) -> Double { (body - Self.minX) / (Self.maxX - Self.minX) * w }
+            let axisY = h * 0.42
+            let unit = w / (Self.maxX - Self.minX)   // points per metre
+            let airframe = Catalog.referenceGlider(centreOfGravityX: centreOfGravity)
+            let ink = Color.white
+
+            // Fuselage, wing and tail.
+            var hull = Path()
+            hull.addRoundedRect(in: CGRect(x: x(-0.70), y: axisY - 0.02 * unit, width: 1.0 * unit, height: 0.04 * unit),
+                                cornerSize: CGSize(width: 0.02 * unit, height: 0.02 * unit))
+            context.fill(hull, with: .color(ink.opacity(0.85)))
+            let wing = Path(CGRect(x: x(-0.08), y: axisY - 0.045 * unit, width: 0.24 * unit, height: 0.02 * unit))
+            context.fill(wing, with: .color(ink))
+            var fin = Path()
+            fin.move(to: CGPoint(x: x(-0.70), y: axisY))
+            fin.addLine(to: CGPoint(x: x(-0.78), y: axisY - 0.14 * unit))
+            fin.addLine(to: CGPoint(x: x(-0.66), y: axisY - 0.14 * unit))
+            fin.addLine(to: CGPoint(x: x(-0.60), y: axisY))
+            fin.closeSubpath()
+            context.fill(fin, with: .color(ink.opacity(0.85)))
+
+            // The lead block.
+            let lead = Ballast.weightX(forCentreOfGravity: centreOfGravity)
+            let block = Path(roundedRect: CGRect(x: x(lead) - 0.035 * unit, y: axisY - 0.03 * unit,
+                                                 width: 0.07 * unit, height: 0.06 * unit),
+                             cornerRadius: 2)
+            context.fill(block, with: .color(Color(white: 0.3)))
+            context.stroke(block, with: .color(.black), lineWidth: 1)
+
+            // Neutral point: a blue diamond on the axis.
+            let np = x(airframe.neutralPointX)
+            var diamond = Path()
+            diamond.move(to: CGPoint(x: np, y: axisY - 7))
+            diamond.addLine(to: CGPoint(x: np + 5, y: axisY))
+            diamond.addLine(to: CGPoint(x: np, y: axisY + 7))
+            diamond.addLine(to: CGPoint(x: np - 5, y: axisY))
+            diamond.closeSubpath()
+            context.fill(diamond, with: .color(Color(red: 0.1, green: 0.35, blue: 0.95)))
+            context.stroke(diamond, with: .color(.white), lineWidth: 1)
+
+            // Fulcrum under the centre of gravity, on the floor line.
+            let cg = x(centreOfGravity)
+            var fulcrum = Path()
+            fulcrum.move(to: CGPoint(x: cg, y: axisY + 0.03 * unit))
+            fulcrum.addLine(to: CGPoint(x: cg - 9, y: h - 2))
+            fulcrum.addLine(to: CGPoint(x: cg + 9, y: h - 2))
+            fulcrum.closeSubpath()
+            context.fill(fulcrum, with: .color(.orange))
+            var floor = Path()
+            floor.move(to: CGPoint(x: 0, y: h - 1))
+            floor.addLine(to: CGPoint(x: w, y: h - 1))
+            context.stroke(floor, with: .color(ink.opacity(0.4)), lineWidth: 2)
+        }
+        .accessibilityLabel("Glider balanced on its centre of gravity")
+    }
+}
+
+/// The ballast slider: drag right to move the lead toward the nose. The
+/// band where it porpoises is orange and where it tumbles is red; neither is
+/// blocked, because finding the cliff is the lesson.
+struct BallastTrack: View {
+    @Binding var value: Double
+
+    private static let range = Catalog.ballastRange
+
+    private static func fraction(_ v: Double) -> Double {
+        (v - range.lowerBound) / (range.upperBound - range.lowerBound)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let thumb = 26.0
+            let inset = thumb / 2
+            let usable = max(Double(geo.size.width) - thumb, 1)
+            let mid = Double(geo.size.height) / 2
+            let tumble = Self.fraction(Catalog.ballastDepartureThreshold) * usable
+            let wobble = Self.fraction(GameModel.porpoiseThreshold) * usable
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(Color.white.opacity(0.35))
+                    .frame(width: geo.size.width, height: 8)
+                    .offset(y: mid - 4)
+                Rectangle().fill(Color.red.opacity(0.8))
+                    .frame(width: inset + tumble, height: 8)
+                    .clipShape(.rect(topLeadingRadius: 4, bottomLeadingRadius: 4))
+                    .offset(y: mid - 4)
+                Rectangle().fill(Color.orange.opacity(0.8))
+                    .frame(width: wobble - tumble, height: 8)
+                    .offset(x: inset + tumble, y: mid - 4)
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color(white: 0.3))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.white, lineWidth: 2))
+                    .frame(width: thumb, height: thumb * 0.8)
+                    .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                    .offset(x: Self.fraction(value) * usable, y: mid - thumb * 0.4)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let f = min(1, max(0, (Double(drag.location.x) - inset) / usable))
+                value = Self.range.lowerBound + f * (Self.range.upperBound - Self.range.lowerBound)
+            })
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Lead weight")
+        .accessibilityValue(value > GameModel.porpoiseThreshold ? "toward the nose" : "toward the tail")
+        .accessibilityAdjustableAction { direction in
+            let step = 0.005
+            switch direction {
+            case .increment: value = min(Self.range.upperBound, value + step)
+            case .decrement: value = max(Self.range.lowerBound, value - step)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// How much stability is left, as a bar coloured like the slider's bands.
+struct StabilityMeter: View {
+    let fraction: Double
+    let stability: Ballast.Stability
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.3))
+                Capsule().fill(HangarPanel.colour(for: stability))
+                    .frame(width: max(8, geo.size.width * fraction))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: fraction)
     }
 }
 
