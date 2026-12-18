@@ -30,6 +30,9 @@ targets:
     platform: iOS
     sources:
       - path: App
+      # Game rules, compiled straight into the app; `swift test` runs them
+      # as their own module.
+      - path: Sources/FlightGame
     dependencies:
       - target: FlightCore
     scheme: {}

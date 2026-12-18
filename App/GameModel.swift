@@ -22,8 +22,21 @@ final class GameModel {
     /// fast to see cause and effect at full speed.
     static let replaySpeed = 0.25
 
+    /// `.ready` is the planning screen: he drags his prediction here before
+    /// every throw.
     var phase: Phase = .ready
     private(set) var flightCount = 0
+
+    // Prediction (M3). The line he drew, kept between flights so a relaunch
+    // costs one tap; he can redraw it whenever he likes. The first throw
+    // waits for one.
+    var prediction: PredictedPath?
+    /// How close the last flight's prediction came, if it had one.
+    private(set) var lastResult: PredictionResult?
+    /// The last flight's path, drawn faintly on the planning screen.
+    private(set) var lastFlownPath: [PathPoint] = []
+
+    var canThrow: Bool { prediction?.isUsable ?? false }
 
     // Replay state. The scene advances `replayTime` while playing; the
     // scrubber sets it directly.
@@ -56,6 +69,11 @@ final class GameModel {
 
     func flightEnded(_ outcome: Outcome) {
         lastOutcome = outcome
+        let flown = scene.flownPath()
+        lastFlownPath = flown
+        lastResult = prediction.map {
+            PredictionResult(predicted: $0, flown: flown, launchHeight: FlightScene.launchAltitude)
+        }
         phase = .ended(outcome)
         demo?.flightEnded(outcome)
     }
@@ -68,6 +86,13 @@ final class GameModel {
         replayTime = 0
         isReplayPlaying = true
         phase = .replay
+    }
+
+    /// Back to the planning screen, for the next throw.
+    func plan() {
+        isReplayPlaying = false
+        phase = .ready
+        scene.enterPlanning()
     }
 
     func closeReplay() {
