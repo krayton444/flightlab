@@ -37,8 +37,8 @@ final class FlightScene: SKScene {
 
     // Nodes
     private let cameraNode = SKCameraNode()
-    /// Child of the camera that cancels its zoom, so screen-space things
-    /// (sky, HUD) stay put when the camera scales.
+    /// Child of the camera, for screen-space things (sky, HUD). A camera's
+    /// children are drawn in its viewport, so its zoom doesn't reach them.
     private let screenNode = SKNode()
     private let sky = SKSpriteNode()
     private let hud = HUDNode()
@@ -339,7 +339,6 @@ final class FlightScene: SKScene {
 
     private func followCamera(target: CGPoint) {
         let scale = cameraNode.xScale
-        screenNode.setScale(1 / scale)
         // Plane a little left of centre so there's room to see where it's going;
         // keep the ground in the bottom of the frame when it's low. In the
         // replay the arrows reach all round the plane, so centre it.
