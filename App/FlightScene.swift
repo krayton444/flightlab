@@ -344,7 +344,13 @@ final class FlightScene: SKScene {
         // replay the arrows reach all round the plane, so centre it.
         let lead: CGFloat = isReplaying ? 0 : 0.15
         let x = target.x + size.width * lead * scale
-        let lowest = size.height * 0.32 * scale
+        // The ground sits at least 18% up from the bottom, and in the replay
+        // above the playback bar, so the wreck isn't hidden behind it.
+        var groundFromBottom = size.height * 0.18
+        if isReplaying, let bar = replayBarFrame {
+            groundFromBottom = max(groundFromBottom, size.height - bar.minY + 16)
+        }
+        let lowest = (size.height / 2 - groundFromBottom) * scale
         cameraNode.position = CGPoint(x: x, y: max(target.y, lowest))
 
         let halfWidth = Units.metres(size.width * 0.5 * scale)
