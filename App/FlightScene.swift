@@ -136,8 +136,14 @@ final class FlightScene: SKScene {
     var legendFrame: CGRect? {
         didSet { if legendFrame != oldValue { relayout() } }
     }
+    /// The replay bar's height from the bottom of the screen, the last time
+    /// it was on screen.
+    private var lastReplayBarHeight: CGFloat?
     var replayBarFrame: CGRect? {
-        didSet { if replayBarFrame != oldValue { relayout() } }
+        didSet {
+            if let frame = replayBarFrame { lastReplayBarHeight = size.height - frame.minY }
+            if replayBarFrame != oldValue { relayout() }
+        }
     }
 
     override init(size: CGSize) {
@@ -689,11 +695,35 @@ final class FlightScene: SKScene {
         // replay the arrows reach all round the plane, so centre it.
         let lead: CGFloat = isReplaying ? 0 : Self.liveLead
         let x = target.x + size.width * lead * scale
-        let lowest = size.height * 0.32 * scale
+        let lowest = (size.height / 2 - followGroundClearance) * scale
         // Live, the glider rides above the centre when it's high, so the
         // ground below it stays in view.
         let raise = isReplaying ? 0 : size.height * liveRaise * scale
         return CGPoint(x: x, y: max(target.y - raise, lowest))
+    }
+
+    /// How far up from the bottom of the screen the ground has to stay. Live
+    /// that's 18%; in the replay it's above the playback bar too, so the
+    /// wreck isn't hidden behind it. The scene enters the replay a moment
+    /// before the bar is on screen, so until it's measured the last measured
+    /// height stands in, or an estimate on the first replay, and the camera
+    /// doesn't jump when it arrives. Never more than half the screen, or the
+    /// ground could rise above the centre.
+    private var followGroundClearance: CGFloat {
+        var fromBottom = size.height * 0.18
+        if isReplaying {
+            let bar: CGFloat
+            if let frame = replayBarFrame {
+                bar = size.height - frame.minY
+            } else if let last = lastReplayBarHeight {
+                bar = last
+            } else {
+                // Two rows under 600 points wide, one row otherwise.
+                bar = safeInsets.bottom + (size.width < 600 ? 130 : 90)
+            }
+            fromBottom = max(fromBottom, bar + 16)
+        }
+        return min(fromBottom, size.height / 2)
     }
 
     private func updateScenery() {
