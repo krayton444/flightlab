@@ -79,6 +79,27 @@ final class DemoDirector {
                 Step(name: "relaunch push", isReady: afterEnd(2.5)) { $0.model?.launch(autopilot: pushIn) },
                 Step(name: "done", isReady: afterEnd(3)) { _ in }
             ]
+        case "m2":
+            // Stall it on purpose, then watch the stall back at quarter speed
+            // and stop on the moments worth looking at.
+            return [
+                Step(name: "launch stall", isReady: wait(1.5)) { $0.model?.launch(autopilot: stall) },
+                Step(name: "replay from 2.5 s", isReady: afterEnd(2)) { d in
+                    d.model?.openReplay()
+                    d.model?.replayTime = 2.5
+                },
+                Step(name: "pause at deepest stall", isReady: { d in (d.model?.replayTime ?? 0) >= 7.0 }) { d in
+                    guard let model = d.model else { return }
+                    model.isReplayPlaying = false
+                    if let t = model.scene.deepestStallTime() {
+                        model.replayTime = t
+                        d.write(String(format: "deepest stall at %.3f s", t))
+                    }
+                },
+                Step(name: "scrub to 3.4 s, nose coming up", isReady: wait(4)) { $0.model?.replayTime = 3.4 },
+                Step(name: "scrub to 6.3 s, flying again", isReady: wait(4)) { $0.model?.replayTime = 6.3 },
+                Step(name: "done", isReady: wait(4)) { _ in }
+            ]
         default:
             return [
                 Step(name: "launch stall", isReady: wait(1.5)) { $0.model?.launch(autopilot: stall) },
@@ -96,7 +117,7 @@ final class DemoDirector {
 
     private func writeFlightCSV() {
         guard let model else { return }
-        let rows = model.scene.flightLog
+        let rows = model.scene.recording.map(FlightLogRow.init)
         guard !rows.isEmpty else { return }
         var csv = "t,x,y,speed,pitch_deg,aoa_body_deg,wing_aoa_deg,wing_stall,stick,elevator_deg\n"
         for r in rows {
