@@ -245,8 +245,10 @@ struct PlanePicture: View {
                 fin.closeSubpath()
                 ctx.fill(fin, with: .color(bodyColour))
                 ctx.stroke(fin, with: .color(outline), lineWidth: 1)
-                let stab = Path(roundedRect: CGRect(origin: p(tail.x + tail.chord / 4, 0.012),
-                                                    size: CGSize(width: tail.chord * unit, height: 0.018 * unit)),
+                // From the leading edge, a quarter chord ahead of the
+                // panel's point, back over the whole chord.
+                let stab = Path(roundedRect: CGRect(x: p(tail.x - 0.75 * tail.chord, 0).x, y: p(0, 0.012).y,
+                                                    width: tail.chord * unit, height: 0.018 * unit),
                                 cornerRadius: 0.008 * unit)
                 ctx.fill(stab, with: .color(wingColour))
                 ctx.stroke(stab, with: .color(outline), lineWidth: 1)
@@ -274,11 +276,13 @@ struct PlanePicture: View {
                                                 width: 0.15 * unit, height: 0.045 * unit))
             ctx.fill(canopy, with: .color(Color(red: 0.10, green: 0.16, blue: 0.28)))
 
-            // Wing, seen edge on: a thin section, thicker for a bigger wing.
+            // Wing, seen edge on: a thin section, thicker for a bigger wing,
+            // from its leading edge (a quarter chord ahead of the panel's
+            // point) back over the chord, as the flight scene draws it.
             if let wing = airframe.panels.first(where: { $0.role == .wing }) {
                 let c = wing.chord
-                let section = Path(roundedRect: CGRect(origin: p(c / 4, 0.03),
-                                                       size: CGSize(width: c * unit, height: 0.12 * c * unit)),
+                let section = Path(roundedRect: CGRect(x: p(wing.x - 0.75 * c, 0).x, y: p(0, 0.03).y,
+                                                       width: c * unit, height: 0.12 * c * unit),
                                    cornerRadius: 0.06 * c * unit)
                 ctx.fill(section, with: .color(wingColour))
                 ctx.stroke(section, with: .color(outline), lineWidth: 1)

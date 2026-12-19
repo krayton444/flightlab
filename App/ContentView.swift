@@ -229,7 +229,8 @@ struct BalanceView: View {
             context.fill(hull, with: .color(ink.opacity(0.85)))
             if let wingPanel = airframe.panels.first(where: { $0.role == .wing }) {
                 let c = wingPanel.chord
-                let wing = Path(CGRect(x: x(c / 4 - c), y: axisY - 0.045 * unit, width: c * unit, height: 0.02 * unit))
+                let wing = Path(CGRect(x: x(wingPanel.x - 0.75 * c), y: axisY - 0.045 * unit,
+                                       width: c * unit, height: 0.02 * unit))
                 context.fill(wing, with: .color(ink))
             }
             if let tail = airframe.panels.first(where: { $0.role == .tail }) {
