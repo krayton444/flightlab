@@ -32,7 +32,9 @@ is how these games fail.
 2. **Fly.** Side view, aircraft roughly centred, world scrolling past. One
    control: pitch, as a vertical drag or a two-button pair. Three gold star
    flags stand on the course at 600, 1,000 and 1,400 ft; each one he flies
-   past is a star. Flight lasts 15–40 seconds.
+   past is a star, counted from where the flight ends: a flag lit on the way
+   goes dark again if the wreck ends up short of it. Flight lasts 15–40
+   seconds.
 3. **Replay.** The flight replays at quarter speed with force vectors drawn —
    lift and drag arrows on each surface, the velocity vector, the angle of
    attack as a literal angle between two lines. He can scrub it.

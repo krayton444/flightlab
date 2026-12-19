@@ -23,9 +23,10 @@ public enum Catalog {
     /// The slider value is where the ballast would put the reference glider's
     /// centre of gravity; other builds weigh more or less in other places, so
     /// the same slider position gives them a different one (see
-    /// `airframe(for:ballast:)`). The range runs far enough aft that the
-    /// nose-heavy builds (propeller, nose weight, short body) can still be
-    /// balanced; the reference glider simply tumbles over that end.
+    /// `airframe(for:ballast:)`). The range runs far aft so the nose-heavy
+    /// builds (propeller, nose weight, short body) get as much aft travel as
+    /// it can give them, though some of them still have no steady setting
+    /// (see Docs/PHYSICS.md); the reference glider tumbles over that end.
     public static let ballastRange: ClosedRange<Double> = -0.130 ... -0.015
     public static let ballastSweetSpot: Double = -0.055
     /// Aft of this the aircraft departs. The UI shades it, but does not block it.

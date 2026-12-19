@@ -121,7 +121,7 @@ final class StarFlagNode: SKNode {
             t.position = CGPoint(x: 0, y: 62)
             addChild(t)
         }
-        reached = false
+        paint()
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -129,14 +129,20 @@ final class StarFlagNode: SKNode {
     }
 
     /// He has flown past it on this flight.
-    var reached = true {
+    var reached = false {
         didSet {
             guard reached != oldValue else { return }
-            pennant.fillColor = reached ? Self.gold : SKColor(white: 1, alpha: 0.85)
-            star.fillColor = reached ? .white : Self.gold
-            tag.isHidden = reached
-            litTag.isHidden = !reached
+            paint()
         }
+    }
+
+    /// Unlit: white pennant, gold star, dark tag. Lit: gold pennant, white
+    /// star, gold tag. Called from `init` too, where `didSet` doesn't run.
+    private func paint() {
+        pennant.fillColor = reached ? Self.gold : SKColor(white: 1, alpha: 0.85)
+        star.fillColor = reached ? .white : Self.gold
+        tag.isHidden = reached
+        litTag.isHidden = !reached
     }
 
     /// A five-pointed star.

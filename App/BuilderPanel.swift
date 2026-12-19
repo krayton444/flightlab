@@ -206,7 +206,7 @@ struct BuilderPanel: View {
     static func hint(_ nose: PlaneBuild.Nose) -> String {
         switch nose {
         case .plain: "Just the glider."
-        case .weight: "Heavy nose. Slide the lead back to balance it."
+        case .weight: "Heavy nose: faster and steeper. Try the lead further back."
         case .propeller: "Pulls for 5 seconds, then you glide. Heavy nose."
         }
     }
