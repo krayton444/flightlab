@@ -158,6 +158,14 @@ final class DemoDirector {
             return [
                 Step(name: "", isReady: wait(1.5)) { $0.model?.showingBuilder = true },
                 Step(name: "builder: the starting glider", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: waitForShot(4)) { d in
+                    d.model?.plane.build = PlaneBuild(wing: .small, tail: .large, body: .short)
+                },
+                Step(name: "builder: small wing, short body", isReady: wait(1.5)) { _ in },
+                Step(name: "", isReady: waitForShot(4)) { d in
+                    d.model?.plane.build = PlaneBuild(wing: .large, tail: .large, body: .short)
+                },
+                Step(name: "builder: large wing, short body", isReady: wait(1.5)) { _ in },
                 Step(name: "", isReady: waitForShot(6)) { d in
                     guard let m = d.model else { return }
                     m.plane.build = PlaneBuild(wing: .large, tail: .large, body: .long, nose: .weight)
