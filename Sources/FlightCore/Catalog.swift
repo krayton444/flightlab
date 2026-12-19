@@ -19,7 +19,15 @@ public enum Catalog {
     ///   x = -0.070  SM  +7%   departs             tumbles
     ///
     /// The cliff between -0.060 and -0.070 is intentional and is the lesson.
-    public static let ballastRange: ClosedRange<Double> = -0.075 ... -0.015
+    ///
+    /// The slider value is where the ballast would put the reference glider's
+    /// centre of gravity; other builds weigh more or less in other places, so
+    /// the same slider position gives them a different one (see
+    /// `airframe(for:ballast:)`). The range runs far aft so the nose-heavy
+    /// builds (propeller, nose weight, short body) get as much aft travel as
+    /// it can give them, though some of them still have no steady setting
+    /// (see Docs/PHYSICS.md); the reference glider tumbles over that end.
+    public static let ballastRange: ClosedRange<Double> = -0.130 ... -0.015
     public static let ballastSweetSpot: Double = -0.055
     /// Aft of this the aircraft departs. The UI shades it, but does not block it.
     public static let ballastDepartureThreshold: Double = -0.065
@@ -76,7 +84,8 @@ public enum Catalog {
             return Panel(id: "wing", role: .wing, x: x, chord: 0.30, span: 1.95,
                          incidenceDegrees: 2.0, zeroLiftDrag: 0.020)
         case .tailSmall:
-            return Panel(id: "tail", role: .tail, x: x, chord: 0.10, span: 0.36,
+            // The reference glider's own tail.
+            return Panel(id: "tail", role: .tail, x: x, chord: 0.12, span: 0.45,
                          incidenceDegrees: -1.0, zeroLiftDrag: 0.020)
         case .tailLarge:
             return Panel(id: "tail", role: .tail, x: x, chord: 0.14, span: 0.56,
@@ -111,4 +120,14 @@ public enum Catalog {
     public static func thrust(of kind: PartKind) -> Double {
         kind == .propeller ? 5.5 : 0
     }
+
+    /// How long the propeller runs after launch, seconds. A short burst: it
+    /// buys height, then the aircraft has to glide like any other.
+    public static let motorSeconds = 5.0
+
+    // MARK: - Launch
+
+    /// Every flight starts from the same cliff-top throw.
+    public static let launchAltitude = 30.0
+    public static let launchSpeed = 11.0
 }

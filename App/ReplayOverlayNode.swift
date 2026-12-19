@@ -241,16 +241,19 @@ final class ReplayOverlayNode: SKNode {
     }
 
     /// Green with a healthy gap between the balance point and the neutral
-    /// point, orange where it starts to porpoise, red where it departs.
+    /// point, orange where the gap is as small as the reference glider's
+    /// when it starts to porpoise, red where it is as small as when it
+    /// departs. The gap, not the parts, is what decides it.
     static func marginColour(for airframe: Airframe) -> SKColor {
-        switch Ballast.stability(centreOfGravity: airframe.centreOfGravityX,
-                                 departsAft: Catalog.ballastDepartureThreshold,
-                                 porpoisesAft: GameModel.porpoiseThreshold) {
-        case .steady: attachedGreen
-        case .twitchy: nearStallOrange
-        case .tumbles: stallRed
-        }
+        let margin = airframe.staticMargin
+        if margin < departureMargin { return stallRed }
+        if margin < porpoiseMargin { return nearStallOrange }
+        return attachedGreen
     }
+    static let departureMargin =
+        Catalog.referenceGlider(centreOfGravityX: Catalog.ballastDepartureThreshold).staticMargin
+    static let porpoiseMargin =
+        Catalog.referenceGlider(centreOfGravityX: GameModel.porpoiseThreshold).staticMargin
 
     /// Green while the flow is well attached, orange approaching the break,
     /// red as it separates.

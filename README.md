@@ -12,7 +12,7 @@ orbital mechanics viscerally and cannot write the vis-viva equation, and that
 trade is fine. The problem specific to aerodynamics is that the governing
 quantities are invisible and the dynamics are fast: a stall resolves in under a
 second, so cause and effect come unglued. So the entire design is about making
-the invisible visible and slowing it down — build, *predict*, fly, then watch
+the invisible visible and slowing it down — build, fly, then watch
 the replay at quarter speed with the force vectors drawn.
 
 ## Layout

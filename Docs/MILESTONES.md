@@ -35,14 +35,11 @@ a good replay teaches more than a builder with no replay.
 
 Done when: you can stall it deliberately and see exactly where the lift went.
 
-## M3 — Prediction
+## M3 — Prediction (built, then retired)
 
-Pre-launch tap on the ground where he thinks it'll land (it started as a
-drawn line; see SPEC). The flag stays up through the flight and the replay.
-Score the miss.
-
-Done when: predicting badly feels bad and predicting well feels good, with no
-text explaining either.
+Pre-launch tap on the ground where he thinks it'll land. Built and played, then
+dropped at the owner's ask (Dec 18) because he flies it himself, so the guess
+added little. Stars now come from three distance flags (see SPEC).
 
 ## M4 — Ballast
 
@@ -60,8 +57,17 @@ in `Sources/FlightGame/Players.swift`, tested on the command line.
 
 ## M5 — The builder
 
-Part placement with snapping. The nine kinds in `Catalog.PartKind`. Remove-part
-gesture — this is what makes level 3 work. Save and name aircraft.
+Asked for after the son's playtest. Built as a parts picker rather than free
+placement: one row each for wing (small, medium, large), tail (none, small,
+large), body (short, long) and nose (plain, nose weight, propeller), plus
+two paint colours and a name. Parts sit at fixed places on the body, so every
+build is flyable to judge and the only free variable is still the ballast.
+"No tail" is the remove-part lesson. The plane is saved per player.
+
+Rules and checks: `Sources/FlightCore/PlaneBuild.swift` (parts to airframe)
+and `Sources/FlightGame/HandsOff.swift` (the balance track), both tested on
+the command line. Free placement with snapping stays possible later if he
+asks for it.
 
 The builder UI is the largest single chunk of work in the project, which is
 exactly why it comes after the thing that teaches.

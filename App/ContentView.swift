@@ -44,16 +44,16 @@ struct ContentView: View {
             .frame(width: isCompact ? 300 : 360)
     }
 
-    private var tapPrompt: some View {
-        Label("Tap where it'll land", systemImage: "hand.tap.fill")
+    /// What the stars are for, by the flags on the course.
+    private var flagsHint: some View {
+        Label("Fly past the flags for stars", systemImage: "star.fill")
             .font(.system(size: isCompact ? 17 : 21, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
+            .foregroundStyle(.black.opacity(0.8))
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
-            .background(Color.orange.opacity(0.85), in: Capsule())
-            // A finger on it still picks a spot on the ground.
+            .background(Color(uiColor: StarFlagNode.gold).opacity(0.9), in: Capsule())
             .allowsHitTesting(false)
     }
 
@@ -61,22 +61,24 @@ struct ContentView: View {
         BigButton(title: "Throw it", systemImage: "paperplane.fill") {
             model.launch()
         }
-        .disabled(!model.canThrow)
-        .opacity(model.canThrow ? 1 : 0.4)
     }
 
     @ViewBuilder
     private var overlay: some View {
         switch model.phase {
         case .ready:
-            // Planning: the whole course, his guess, and Throw once there is
-            // one. No skipping the guess on the first throw.
+            // Planning: the whole course with its star flags, the hangar,
+            // and Throw.
             VStack {
-                // Who's throwing beside the prompt where there's room,
-                // above it on a phone held upright.
+                // Who's throwing and their plane, with what the flags are
+                // for beside them where there's room.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { PlayersChip(model: model); tapPrompt }
-                    VStack(spacing: 8) { PlayersChip(model: model); tapPrompt }
+                    HStack(spacing: 10) { PlayersChip(model: model); PlaneChip(model: model); flagsHint }
+                    VStack(spacing: 8) {
+                        HStack(spacing: 10) { PlayersChip(model: model); PlaneChip(model: model) }
+                        flagsHint
+                    }
+                    VStack(spacing: 8) { PlayersChip(model: model); PlaneChip(model: model) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, isCompact ? 10 : 24)
@@ -103,8 +105,19 @@ struct ContentView: View {
                     }
                     .transition(.opacity)
                 }
+                if model.showingBuilder {
+                    ZStack {
+                        Color.black.opacity(0.35)
+                            .ignoresSafeArea()
+                            .onTapGesture { model.showingBuilder = false }
+                        BuilderPanel(model: model)
+                            .padding(isCompact ? 8 : 16)
+                    }
+                    .transition(.opacity)
+                }
             }
             .animation(.easeOut(duration: 0.2), value: model.showingPlayers)
+            .animation(.easeOut(duration: 0.2), value: model.showingBuilder)
         case .flying:
             EmptyView()
         case .ended(let outcome):
@@ -116,32 +129,36 @@ struct ContentView: View {
     }
 }
 
-/// The hangar (M4): where the lead weight sits, the glider balanced on it,
+/// The hangar (M4): where the lead weight sits, his plane balanced on it,
 /// and how steady that makes it. No numbers: the seesaw shows the balance
-/// point moving, the meter shows how much stability is left.
+/// point moving, the meter shows how much stability is left, and the track
+/// is coloured by what a hands-off throw of these parts really does.
 struct HangarPanel: View {
     @Bindable var model: GameModel
     @Environment(\.compactLayout) private var compact
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
-            BalanceView(centreOfGravity: model.ballast)
+            BalanceView(build: model.plane.build, ballast: model.ballast)
                 .frame(height: compact ? 46 : 58)
-            BallastTrack(value: $model.ballast)
+            // While a new build is being measured, the track is plain and the
+            // chip says so, rather than showing the last build's reading.
+            BallastTrack(value: $model.ballast, bands: model.checkingBands ? [] : model.bands)
                 .frame(height: 30)
             HStack(spacing: 10) {
                 StabilityMeter(fraction: model.stabilityFraction, stability: model.stability)
                     .frame(height: 12)
                 // White on a solid chip of the meter's colour: green text on
                 // the grey glass was hard to read.
-                Text(Self.word(for: model.stability))
+                Text(model.checkingBands ? "Checking" : Self.word(for: model.stability))
                     .font(.system(size: compact ? 14 : 16, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Self.chipColour(for: model.stability), in: Capsule())
+                    .background(model.checkingBands ? Color.gray : Self.chipColour(for: model.stability),
+                                in: Capsule())
                     .frame(width: compact ? 84 : 94, alignment: .trailing)
             }
         }
@@ -153,6 +170,7 @@ struct HangarPanel: View {
         switch stability {
         case .steady: "Steady"
         case .twitchy: "Wobbly"
+        case .dives: "Dives"
         case .tumbles: "Tumbles"
         }
     }
@@ -162,6 +180,7 @@ struct HangarPanel: View {
         switch stability {
         case .steady: Color(red: 0.10, green: 0.52, blue: 0.22)
         case .twitchy: Color(red: 0.80, green: 0.42, blue: 0.0)
+        case .dives: Color(red: 0.42, green: 0.22, blue: 0.68)
         case .tumbles: Color(red: 0.78, green: 0.13, blue: 0.10)
         }
     }
@@ -170,49 +189,76 @@ struct HangarPanel: View {
         switch stability {
         case .steady: .green
         case .twitchy: .orange
+        case .dives: Color(red: 0.62, green: 0.40, blue: 0.92)
         case .tumbles: .red
         }
     }
 }
 
-/// The glider side on, nose right, balanced on a triangle under its centre
-/// of gravity, with the lead block where it has to be and a blue diamond at
-/// the neutral point. The gap between triangle and diamond is the margin.
+/// His plane side on, nose right, balanced on a triangle under its centre
+/// of gravity, with the lead block where the slider puts it and a blue
+/// diamond at the neutral point. The gap between triangle and diamond is
+/// the margin, and it moves when a part changes.
 struct BalanceView: View {
-    let centreOfGravity: Double
+    let build: PlaneBuild
+    let ballast: Double
 
     /// Body x shown, tail to nose.
-    static let minX = -0.82, maxX = 0.36
+    static let minX = -0.82, maxX = 0.38
 
     var body: some View {
         // Canvas draws off the main actor, so it gets plain copies.
         let minX = Self.minX, maxX = Self.maxX
-        let centreOfGravity = centreOfGravity
+        let build = build, ballast = ballast
         return Canvas { context, size in
             let w = Double(size.width), h = Double(size.height)
             func x(_ body: Double) -> Double { (body - minX) / (maxX - minX) * w }
             let axisY = h * 0.42
             let unit = w / (maxX - minX)   // points per metre
-            let airframe = Catalog.referenceGlider(centreOfGravityX: centreOfGravity)
+            let airframe = Catalog.airframe(for: build, ballast: ballast)
             let ink = Color.white
+            let nose = build.body.noseX
+            let tailX = build.body.tailX
 
             // Fuselage, wing and tail.
+            let back = tailX - 0.07
             var hull = Path()
-            hull.addRoundedRect(in: CGRect(x: x(-0.70), y: axisY - 0.02 * unit, width: 1.0 * unit, height: 0.04 * unit),
+            hull.addRoundedRect(in: CGRect(x: x(back), y: axisY - 0.02 * unit,
+                                           width: (nose - back) * unit, height: 0.04 * unit),
                                 cornerSize: CGSize(width: 0.02 * unit, height: 0.02 * unit))
             context.fill(hull, with: .color(ink.opacity(0.85)))
-            let wing = Path(CGRect(x: x(-0.08), y: axisY - 0.045 * unit, width: 0.24 * unit, height: 0.02 * unit))
-            context.fill(wing, with: .color(ink))
-            var fin = Path()
-            fin.move(to: CGPoint(x: x(-0.70), y: axisY))
-            fin.addLine(to: CGPoint(x: x(-0.78), y: axisY - 0.14 * unit))
-            fin.addLine(to: CGPoint(x: x(-0.66), y: axisY - 0.14 * unit))
-            fin.addLine(to: CGPoint(x: x(-0.60), y: axisY))
-            fin.closeSubpath()
-            context.fill(fin, with: .color(ink.opacity(0.85)))
+            if let wingPanel = airframe.panels.first(where: { $0.role == .wing }) {
+                let c = wingPanel.chord
+                let wing = Path(CGRect(x: x(c / 4 - c), y: axisY - 0.045 * unit, width: c * unit, height: 0.02 * unit))
+                context.fill(wing, with: .color(ink))
+            }
+            if let tail = airframe.panels.first(where: { $0.role == .tail }) {
+                let c = tail.chord
+                let a = tail.x + c / 4, b = tail.x - 0.75 * c
+                var fin = Path()
+                fin.move(to: CGPoint(x: x(b + 0.02), y: axisY))
+                fin.addLine(to: CGPoint(x: x(b - 0.05), y: axisY - 0.14 * unit))
+                fin.addLine(to: CGPoint(x: x(a - 0.02), y: axisY - 0.14 * unit))
+                fin.addLine(to: CGPoint(x: x(a + 0.04), y: axisY))
+                fin.closeSubpath()
+                context.fill(fin, with: .color(ink.opacity(0.85)))
+            }
+            switch build.nose {
+            case .plain:
+                break
+            case .weight:
+                let cone = Path(ellipseIn: CGRect(x: x(nose) - 0.04 * unit, y: axisY - 0.03 * unit,
+                                                  width: 0.08 * unit, height: 0.06 * unit))
+                context.fill(cone, with: .color(Color(white: 0.3)))
+                context.stroke(cone, with: .color(.black), lineWidth: 1)
+            case .propeller:
+                let blade = Path(roundedRect: CGRect(x: x(nose) + 1, y: axisY - 0.11 * unit,
+                                                     width: 3, height: 0.22 * unit), cornerRadius: 1.5)
+                context.fill(blade, with: .color(ink))
+            }
 
             // The lead block.
-            let lead = Ballast.weightX(forCentreOfGravity: centreOfGravity)
+            let lead = Ballast.weightX(forCentreOfGravity: ballast)
             let block = Path(roundedRect: CGRect(x: x(lead) - 0.035 * unit, y: axisY - 0.03 * unit,
                                                  width: 0.07 * unit, height: 0.06 * unit),
                              cornerRadius: 2)
@@ -231,7 +277,7 @@ struct BalanceView: View {
             context.stroke(diamond, with: .color(.white), lineWidth: 1)
 
             // Fulcrum under the centre of gravity, on the floor line.
-            let cg = x(centreOfGravity)
+            let cg = x(airframe.centreOfGravityX)
             var fulcrum = Path()
             fulcrum.move(to: CGPoint(x: cg, y: axisY + 0.03 * unit))
             fulcrum.addLine(to: CGPoint(x: cg - 9, y: h - 2))
@@ -243,15 +289,18 @@ struct BalanceView: View {
             floor.addLine(to: CGPoint(x: w, y: h - 1))
             context.stroke(floor, with: .color(ink.opacity(0.4)), lineWidth: 2)
         }
-        .accessibilityLabel("Glider balanced on its centre of gravity")
+        .accessibilityLabel("Plane balanced on its centre of gravity")
     }
 }
 
 /// The ballast slider: drag right to move the lead toward the nose. The
-/// band where it porpoises is orange and where it tumbles is red; neither is
-/// blocked, because finding the cliff is the lesson.
+/// track is coloured by what a hands-off throw does with the weight there:
+/// orange where it porpoises, red where it tumbles, purple where it dives
+/// into the ground. None of it is blocked, because finding the cliff is the
+/// lesson.
 struct BallastTrack: View {
     @Binding var value: Double
+    let bands: [Ballast.Stability]
 
     private static let range = Catalog.ballastRange
 
@@ -265,19 +314,27 @@ struct BallastTrack: View {
             let inset = thumb / 2
             let usable = max(Double(geo.size.width) - thumb, 1)
             let mid = Double(geo.size.height) / 2
-            let tumble = Self.fraction(Catalog.ballastDepartureThreshold) * usable
-            let wobble = Self.fraction(GameModel.porpoiseThreshold) * usable
+            let runs = Self.runs(bands)
+            let step = usable / Double(max(bands.count - 1, 1))
             ZStack(alignment: .topLeading) {
                 Capsule().fill(Color.white.opacity(0.35))
                     .frame(width: geo.size.width, height: 8)
                     .offset(y: mid - 4)
-                Rectangle().fill(Color.red.opacity(0.8))
-                    .frame(width: inset + tumble, height: 8)
-                    .clipShape(.rect(topLeadingRadius: 4, bottomLeadingRadius: 4))
-                    .offset(y: mid - 4)
-                Rectangle().fill(Color.orange.opacity(0.8))
-                    .frame(width: wobble - tumble, height: 8)
-                    .offset(x: inset + tumble, y: mid - 4)
+                // Each run of samples covers from half a step before its
+                // first to half a step after its last; the ends reach the
+                // track's ends.
+                ForEach(runs.indices, id: \.self) { i in
+                    let run = runs[i]
+                    let start = run.first == 0 ? 0 : inset + (Double(run.first) - 0.5) * step
+                    let end = run.last == bands.count - 1
+                        ? Double(geo.size.width) : inset + (Double(run.last) + 0.5) * step
+                    if run.stability != .steady {
+                        Rectangle().fill(HangarPanel.colour(for: run.stability).opacity(0.8))
+                            .frame(width: max(end - start, 1), height: 8)
+                            .clipShape(Capsule())
+                            .offset(x: start, y: mid - 4)
+                    }
+                }
                 RoundedRectangle(cornerRadius: 5)
                     .fill(Color(white: 0.3))
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(.white, lineWidth: 2))
@@ -293,7 +350,7 @@ struct BallastTrack: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Lead weight")
-        .accessibilityValue(value > GameModel.porpoiseThreshold ? "toward the nose" : "toward the tail")
+        .accessibilityValue(HangarPanel.word(for: HandsOff.reading(bands, at: value)))
         .accessibilityAdjustableAction { direction in
             let step = 0.005
             switch direction {
@@ -302,6 +359,27 @@ struct BallastTrack: View {
             @unknown default: break
             }
         }
+    }
+}
+
+extension BallastTrack {
+    struct Run {
+        let stability: Ballast.Stability
+        let first: Int
+        let last: Int
+    }
+
+    /// Neighbouring samples that read the same, joined up.
+    static func runs(_ bands: [Ballast.Stability]) -> [Run] {
+        var runs: [Run] = []
+        for (i, band) in bands.enumerated() {
+            if let last = runs.last, last.stability == band {
+                runs[runs.count - 1] = Run(stability: band, first: last.first, last: i)
+            } else {
+                runs.append(Run(stability: band, first: i, last: i))
+            }
+        }
+        return runs
     }
 }
 
@@ -340,22 +418,24 @@ private struct EndCard: View {
             if model.match.isMultiplayer {
                 RoundWinner(model: model)
             }
+            Text(model.plane.name)
+                .font(.system(size: compact ? 15 : 18, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
             Text(outcome == .landed ? "Landed" : "Crashed")
                 .font(.system(size: compact ? 34 : 44, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-            if showsPicture, let result = model.lastResult {
-                GuessComparison(flown: model.lastFlownPath, result: result)
+            if showsPicture {
+                FlagsPicture(flown: model.lastFlownPath, distance: model.lastDistance)
                     .frame(maxWidth: compact ? 320 : 440)
                     .frame(height: compact ? 74 : 104)
             }
             FlightNumbers(model: model)
                 .frame(maxWidth: compact ? 320 : 440)
-            if let result = model.lastResult {
-                StarRow(stars: result.stars, size: compact ? 30 : 38)
-            }
+            StarRow(stars: model.lastStars, size: compact ? 30 : 38)
             if model.match.isMultiplayer {
                 Standings(model: model)
                     .frame(maxWidth: compact ? 320 : 440)
@@ -384,7 +464,8 @@ private struct EndCard: View {
     }
 }
 
-/// How far it flew, his best, and how far off his guess was, in feet.
+/// How far it flew, his best, and how much farther the next star flag is,
+/// in feet.
 struct FlightNumbers: View {
     let model: GameModel
     @Environment(\.compactLayout) private var compact
@@ -395,9 +476,9 @@ struct FlightNumbers: View {
             if let best = model.shownBest {
                 tile("best", FeetText.feet(best), highlight: model.lastWasBest)
             }
-            if let result = model.lastResult {
-                tile("guess off by", FeetText.feet(result.miss),
-                     colour: StarRow.colour(for: result.stars))
+            if let next = StarFlags.nextFlag(after: model.lastDistance) {
+                tile("to next star", FeetText.feet(next - model.lastDistance),
+                     colour: Color(uiColor: StarFlagNode.gold))
             }
         }
     }
@@ -421,18 +502,18 @@ struct FlightNumbers: View {
     }
 }
 
-/// His guess against what happened, the whole flight at a glance: the
-/// flown path in white down to where it touched, his flag in orange, and
-/// the ground between the two filled, green when they're close and red
-/// when they're far apart. Heights are stretched three times over distances
-/// so a 378 m glide from a 30 m cliff isn't a flat line.
-struct GuessComparison: View {
+/// The whole flight at a glance: the flown path in white down to where it
+/// touched, and the three star flags standing on the ground, gold for the
+/// ones it got past. Heights are stretched three times over distances so a
+/// long glide from a 30 m cliff isn't a flat line.
+struct FlagsPicture: View {
     let flown: [PathPoint]
-    let result: LandingResult
+    let distance: Double
 
     var body: some View {
-        Canvas { ctx, size in
-            let maxX = max(result.flown, result.guess, 50) * 1.06
+        let flags = StarFlags.metres
+        return Canvas { ctx, size in
+            let maxX = max(distance, flags.last ?? 0) * 1.08
             let maxY = max(flown.map(\.y).max() ?? 30, 30) * 1.25
             let width = Double(size.width), height = Double(size.height)
             let sx = width / maxX
@@ -443,37 +524,35 @@ struct GuessComparison: View {
             // Ground.
             ctx.fill(Path(CGRect(x: 0, y: size.height - 4, width: size.width, height: 4)),
                      with: .color(Color(red: 0.30, green: 0.52, blue: 0.22)))
-            // The miss, along the ground.
-            let a = min(result.flown, result.guess), b = max(result.flown, result.guess)
-            ctx.fill(Path(roundedRect: CGRect(x: a * sx, y: Double(size.height) - 8,
-                                              width: max((b - a) * sx, 3), height: 8),
-                          cornerRadius: 3),
-                     with: .color(StarRow.colour(for: result.stars)))
+            // The flags.
+            let gold = Color(uiColor: StarFlagNode.gold)
+            for flag in flags {
+                let foot = pt(flag, 0)
+                let reached = distance >= flag
+                let flagHeight = min(30, Double(size.height) - 8)
+                ctx.fill(Path(CGRect(x: foot.x - 1.5, y: foot.y - flagHeight, width: 3, height: flagHeight)),
+                         with: .color(.white.opacity(reached ? 1 : 0.6)))
+                var pennant = Path()
+                pennant.move(to: CGPoint(x: foot.x + 1.5, y: foot.y - flagHeight))
+                pennant.addLine(to: CGPoint(x: foot.x + 17, y: foot.y - flagHeight + 6))
+                pennant.addLine(to: CGPoint(x: foot.x + 1.5, y: foot.y - flagHeight + 12))
+                pennant.closeSubpath()
+                ctx.fill(pennant, with: .color(reached ? gold : .white.opacity(0.45)))
+            }
             // The flight.
             let path = Path { p in p.addLines(PathMath.forwardEnvelope(flown).map { pt($0.x, $0.y) }) }
             ctx.stroke(path, with: .color(.white),
                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-            let touch = pt(result.flown, 0)
+            let touch = pt(distance, 0)
             ctx.fill(Path(ellipseIn: CGRect(x: touch.x - 5, y: touch.y - 5, width: 10, height: 10)),
                      with: .color(.white))
-            // His flag.
-            let foot = pt(result.guess, 0)
-            let flagHeight = min(34, Double(size.height) - 8)
-            ctx.fill(Path(CGRect(x: foot.x - 1.5, y: foot.y - flagHeight, width: 3, height: flagHeight)),
-                     with: .color(.white))
-            var pennant = Path()
-            pennant.move(to: CGPoint(x: foot.x + 1.5, y: foot.y - flagHeight))
-            pennant.addLine(to: CGPoint(x: foot.x + 17, y: foot.y - flagHeight + 6))
-            pennant.addLine(to: CGPoint(x: foot.x + 1.5, y: foot.y - flagHeight + 12))
-            pennant.closeSubpath()
-            ctx.fill(pennant, with: .color(.orange))
         }
         .padding(8)
         .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
-/// Three stars for how close the guess was. They pop in one at a time; the
+/// Three stars, one for each flag the flight got past. They pop in one at a time; the
 /// ones he didn't get stay as grey outlines.
 struct StarRow: View {
     let stars: Int
@@ -575,6 +654,7 @@ struct PlayersChip: View {
 
     var body: some View {
         Button {
+            model.showingBuilder = false
             model.showingPlayers = true
         } label: {
             HStack(spacing: 8) {

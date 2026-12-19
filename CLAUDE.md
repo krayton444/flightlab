@@ -35,7 +35,8 @@ These exist because the game fails at its purpose without them.
    gated behind a knowledge check. The mechanic is the lesson. A child who is
    optimising a quiz has stopped learning aerodynamics.
 
-4. **Part palette stays small.** Nine kinds in `Catalog.PartKind`. Adding a part
+4. **Part palette stays small.** Nine kinds in `Catalog.PartKind`, offered as
+   four rows in `PlaneBuild` (wing, tail, body, nose). Adding a part
    is a design decision requiring justification, not a content task. Retire any
    part that never changes a player's decision.
 
@@ -44,7 +45,7 @@ These exist because the game fails at its purpose without them.
    panel; it must never be the primary readout. The one exception, at
    the owner's ask (Dec 18): how far it has flown and how high it is are
    shown in feet beside the meters, and the end card gives distance flown,
-   best and how far off the guess was, in feet. The bars stay; the feet are
+   best and how far to the next star flag, in feet. The bars stay; the feet are
    in addition.
 
 6. **One new variable per level.** If a level introduces two things at once the

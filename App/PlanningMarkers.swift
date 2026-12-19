@@ -84,16 +84,19 @@ final class RulerPole: SKNode {
     }
 }
 
-/// Where he guessed it would land: an orange flag on the ground with the
-/// distance on it.
+/// A star flag on the course: a gold pennant on a white pole with its
+/// distance on a tag. Flying past it earns a star, and it lights up.
 @MainActor
-final class GuessFlagNode: SKNode {
+final class StarFlagNode: SKNode {
+    static let gold = SKColor(red: 1.0, green: 0.78, blue: 0.15, alpha: 1)
     private let pole = SKSpriteNode(color: .white, size: CGSize(width: 4, height: 56))
     private let pennant = SKShapeNode()
+    private let star = SKShapeNode()
     private let base = SKShapeNode(ellipseOf: CGSize(width: 18, height: 6))
-    private let tag = TagNode(fontSize: 16, colour: FlightScene.guessColour.withAlphaComponent(0.92))
+    private let tag = TagNode(fontSize: 15)
+    private let litTag = TagNode(fontSize: 15, colour: StarFlagNode.gold.withAlphaComponent(0.95))
 
-    override init() {
+    init(feet: Int) {
         super.init()
         base.fillColor = SKColor(white: 0, alpha: 0.3)
         base.strokeColor = .clear
@@ -102,24 +105,56 @@ final class GuessFlagNode: SKNode {
         addChild(pole)
         let flag = CGMutablePath()
         flag.move(to: CGPoint(x: 2, y: 56))
-        flag.addLine(to: CGPoint(x: 30, y: 47))
-        flag.addLine(to: CGPoint(x: 2, y: 38))
+        flag.addLine(to: CGPoint(x: 34, y: 46))
+        flag.addLine(to: CGPoint(x: 2, y: 36))
         flag.closeSubpath()
         pennant.path = flag
-        pennant.fillColor = FlightScene.guessColour
         pennant.strokeColor = .white
         pennant.lineWidth = 1.5
         addChild(pennant)
-        tag.position = CGPoint(x: 0, y: 62)
-        addChild(tag)
+        star.path = Self.starPath(centre: CGPoint(x: 13, y: 46), radius: 6.5)
+        star.strokeColor = .clear
+        addChild(star)
+        let text = FeetText.label(feet: feet)
+        for t in [tag, litTag] {
+            t.text = text
+            t.position = CGPoint(x: 0, y: 62)
+            addChild(t)
+        }
+        paint()
     }
 
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) is not used")
     }
 
-    var text: String {
-        get { tag.text }
-        set { tag.text = newValue }
+    /// He has flown past it on this flight.
+    var reached = false {
+        didSet {
+            guard reached != oldValue else { return }
+            paint()
+        }
+    }
+
+    /// Unlit: white pennant, gold star, dark tag. Lit: gold pennant, white
+    /// star, gold tag. Called from `init` too, where `didSet` doesn't run.
+    private func paint() {
+        pennant.fillColor = reached ? Self.gold : SKColor(white: 1, alpha: 0.85)
+        star.fillColor = reached ? .white : Self.gold
+        tag.isHidden = reached
+        litTag.isHidden = !reached
+    }
+
+    /// A five-pointed star.
+    static func starPath(centre: CGPoint, radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0 ..< 10 {
+            let r = i.isMultiple(of: 2) ? radius : radius * 0.45
+            let angle = CGFloat.pi / 2 + CGFloat(i) * .pi / 5
+            let p = CGPoint(x: centre.x + r * cos(angle), y: centre.y + r * sin(angle))
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        path.closeSubpath()
+        return path
     }
 }

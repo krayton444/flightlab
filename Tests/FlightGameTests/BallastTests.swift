@@ -1,5 +1,6 @@
 import XCTest
 @testable import FlightGame
+import FlightCore
 
 final class BallastTests: XCTestCase {
     func testWeightPutsTheCentreOfGravityWhereTheSliderSays() {
@@ -22,14 +23,39 @@ final class BallastTests: XCTestCase {
                              Ballast.weightX(forCentreOfGravity: -0.06))
     }
 
-    func testStabilityBands() {
-        func s(_ cg: Double) -> Ballast.Stability {
-            Ballast.stability(centreOfGravity: cg, departsAft: -0.065, porpoisesAft: -0.058)
+    func testReferenceBandsMatchTheMeasuredCliff() {
+        // Same reading as the Python reference model (_validation): steady
+        // through the middle, porpoising just aft of the best spot, then
+        // tumbling.
+        func s(_ ballast: Double) -> Ballast.Stability {
+            HandsOff.stability(of: .reference, ballast: ballast)
         }
-        XCTAssertEqual(s(-0.030), .steady)
-        XCTAssertEqual(s(-0.055), .steady)
+        XCTAssertEqual(s(-0.100), .tumbles)
         XCTAssertEqual(s(-0.060), .twitchy)
-        XCTAssertEqual(s(-0.070), .tumbles)
+        XCTAssertEqual(s(-0.050), .steady)
+        XCTAssertEqual(s(-0.030), .steady)
+    }
+
+    func testNoTailIsNeverSteady() {
+        let tailless = PlaneBuild(tail: .none)
+        XCTAssertFalse(HandsOff.bands(for: tailless).contains(.steady))
+    }
+
+    func testNoseWeightMovesTheSteadyStretchAft() throws {
+        // Weight in the nose has to be balanced by sliding the ballast back.
+        let plain = try XCTUnwrap(HandsOff.middleOfSteady(HandsOff.bands(for: .reference)))
+        let heavy = try XCTUnwrap(HandsOff.middleOfSteady(
+            HandsOff.bands(for: PlaneBuild(tail: .large, nose: .weight))))
+        XCTAssertLessThan(heavy, plain)
+    }
+
+    func testReadingPicksTheNearestSample() {
+        let bands = HandsOff.bands(for: .reference)
+        XCTAssertEqual(bands.count, HandsOff.samples.count)
+        XCTAssertEqual(HandsOff.samples.first!, Catalog.ballastRange.lowerBound, accuracy: 1e-12)
+        XCTAssertEqual(HandsOff.samples.last!, Catalog.ballastRange.upperBound, accuracy: 1e-12)
+        XCTAssertEqual(HandsOff.reading(bands, at: -0.0501), bands[16])
+        XCTAssertEqual(HandsOff.reading(bands, at: 1), bands.last)
     }
 
     func testMeterFraction() {

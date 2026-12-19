@@ -23,17 +23,13 @@ final class GameModel {
     /// fast to see cause and effect at full speed.
     static let replaySpeed = 0.25
 
-    /// `.ready` is the planning screen: he taps where he thinks it'll land
-    /// before every throw.
+    /// `.ready` is the planning screen: the hangar, the course with its star
+    /// flags, and the Throw button.
     var phase: Phase = .ready
     private(set) var flightCount = 0
 
-    // Prediction (M3). Where he tapped, kept between flights so a relaunch
-    // costs one tap; he can move it whenever he likes. The first throw waits
-    // for one.
-    var guess: LandingGuess?
-    /// How close the last flight's guess came, if it had one.
-    private(set) var lastResult: LandingResult?
+    /// Stars the last flight earned: one for each flag it got past.
+    private(set) var lastStars = 0
     /// The last flight's path, drawn faintly on the planning screen.
     private(set) var lastFlownPath: [PathPoint] = []
     /// How far the last flight got along the ground, in metres.
@@ -45,8 +41,6 @@ final class GameModel {
     private(set) var lastWasBest = false
     private static let bestKey = "FLBestDistance"
 
-    var canThrow: Bool { guess != nil }
-
     // Players (pass-and-play). One to four take turns on this device. Alone,
     // he races his own best flight, kept between launches; with others, each
     // races everyone else's best, and a game lasts until the player count
@@ -55,9 +49,9 @@ final class GameModel {
     /// The players panel is open on the planning screen.
     var showingPlayers = false
     /// What each player had set up when they passed the device on: their
-    /// guess, their ballast and their last flight, given back on their turn.
+    /// plane, their ballast and their last flight, given back on their turn.
     private struct Seat {
-        var guess: LandingGuess?
+        var plane: Plane
         var ballast: Double
         var lastFlownPath: [PathPoint] = []
     }
@@ -76,29 +70,96 @@ final class GameModel {
         match.isMultiplayer ? match.currentPlayer.best?.distance : bestDistance
     }
 
-    // Ballast (M4). The centre of gravity he sets with the slider in the
-    // hangar. It starts nose-heavy: steady and easy, but steep and short, so
-    // there is distance to win by sliding the weight back, and a cliff past
-    // the best spot where it porpoises and then tumbles.
+    // His plane (M5): the parts, paint and name he picks in the hangar.
+    // Alone, it's kept on the device between launches.
+    var plane = Plane.starter {
+        didSet {
+            guard plane != oldValue else { return }
+            if plane.build != oldValue.build { refreshBands() }
+            scene.setPlane(plane, ballast: ballast)
+            savePlane()
+        }
+    }
+    /// The parts picker is open on the planning screen.
+    var showingBuilder = false
+    private static let planeKey = "FLPlane"
+
+    // Ballast (M4). Where he slides the lead weight in the hangar. It
+    // starts nose-heavy: steady and easy, but steep and short, so there is
+    // distance to win by sliding the weight back, and a cliff past the best
+    // spot where it porpoises and then tumbles. The slider's value is the
+    // centre of gravity it gives the starting glider; other parts weigh
+    // different amounts in different places, so it gives them their own.
     nonisolated static let startingBallast = -0.035
-    /// Aft of this it porpoises (measured, see Docs/PHYSICS.md); aft of
-    /// `Catalog.ballastDepartureThreshold` it tumbles.
+    /// Aft of this the starting glider porpoises (measured, see
+    /// Docs/PHYSICS.md); aft of `Catalog.ballastDepartureThreshold` it
+    /// tumbles.
     nonisolated static let porpoiseThreshold = -0.058
     var ballast: Double = GameModel.startingBallast {
-        didSet { scene.setBallast(centreOfGravityX: ballast) }
+        didSet {
+            scene.setPlane(plane, ballast: ballast)
+            if ballast != oldValue { saveBallast() }
+        }
     }
-    var stability: Ballast.Stability {
-        Ballast.stability(centreOfGravity: ballast, departsAft: Catalog.ballastDepartureThreshold,
-                          porpoisesAft: Self.porpoiseThreshold)
-    }
-    /// Fill of the stability meter: static margin against the margin with
-    /// the weight all the way forward.
+    private static let ballastKey = "FLBallast"
+    /// What a hands-off throw does at every slider position, for this
+    /// plane's parts: the colours on the ballast track.
+    private(set) var bands: [Ballast.Stability] = []
+    var stability: Ballast.Stability { HandsOff.reading(bands, at: ballast) }
+    /// Fill of the stability meter: static margin against the starting
+    /// glider's margin with the weight all the way forward.
     var stabilityFraction: Double {
-        Ballast.meterFraction(staticMargin: Catalog.referenceGlider(centreOfGravityX: ballast).staticMargin,
+        Ballast.meterFraction(staticMargin: Catalog.airframe(for: plane.build, ballast: ballast).staticMargin,
                               fullForwardMargin: Self.fullForwardMargin)
     }
     nonisolated static let fullForwardMargin =
         Catalog.referenceGlider(centreOfGravityX: Catalog.ballastRange.upperBound).staticMargin
+
+    /// The hands-off check for each set of parts, worked out once per set,
+    /// off the main thread: two dozen throws take a moment.
+    private var bandCache: [PlaneBuild: [Ballast.Stability]] = [:]
+    @ObservationIgnored private var bandsTask: Task<Void, Never>?
+    /// True while the check for the current parts is still running.
+    var checkingBands: Bool { bandCache[plane.build] == nil }
+
+    private func refreshBands() {
+        let build = plane.build
+        if let cached = bandCache[build] {
+            bands = cached
+            return
+        }
+        bandsTask?.cancel()
+        bandsTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                HandsOff.bands(for: build)
+            }.value
+            guard let self else { return }
+            self.bandCache[build] = result
+            if self.plane.build == build { self.bands = result }
+        }
+    }
+
+    /// Works out every set of parts in the background, so the track is
+    /// ready the moment he swaps one.
+    private func warmBands() {
+        Task { [weak self] in
+            for wing in PlaneBuild.Wing.allCases {
+                for tail in PlaneBuild.Tail.allCases {
+                    for body in PlaneBuild.Body.allCases {
+                        for nose in PlaneBuild.Nose.allCases {
+                            let build = PlaneBuild(wing: wing, tail: tail, body: body, nose: nose)
+                            guard let self, self.bandCache[build] == nil else { continue }
+                            let result = await Task.detached(priority: .utility) {
+                                HandsOff.bands(for: build)
+                            }.value
+                            self.bandCache[build] = result
+                            if self.plane.build == build { self.bands = result }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Replay state. The scene advances `replayTime` while playing; the
     // scrubber sets it directly.
@@ -117,9 +178,24 @@ final class GameModel {
         scene.model = self
         if let mode = UserDefaults.standard.string(forKey: "FLDemo") {
             demo = DemoDirector(mode: mode, model: self)
-        } else if UserDefaults.standard.object(forKey: Self.bestKey) != nil {
-            bestDistance = UserDefaults.standard.double(forKey: Self.bestKey)
+        } else {
+            if UserDefaults.standard.object(forKey: Self.bestKey) != nil {
+                bestDistance = UserDefaults.standard.double(forKey: Self.bestKey)
+            }
+            if let data = UserDefaults.standard.data(forKey: Self.planeKey),
+               let saved = try? JSONDecoder().decode(Plane.self, from: data) {
+                plane = saved
+            }
+            // The lead goes where he left it for that plane.
+            if UserDefaults.standard.object(forKey: Self.ballastKey) != nil {
+                let saved = UserDefaults.standard.double(forKey: Self.ballastKey)
+                ballast = min(max(saved, Catalog.ballastRange.lowerBound), Catalog.ballastRange.upperBound)
+            }
         }
+        // Observers don't run in init: put the plane in the scene by hand.
+        scene.setPlane(plane, ballast: ballast)
+        refreshBands()
+        warmBands()
         restoreSoloGhost()
         refreshGhosts()
     }
@@ -135,10 +211,10 @@ final class GameModel {
         // Player 1 keeps their own setup; it's on screen only on their turn.
         saveSeat()
         let first = match.current == 0 || !seats.indices.contains(0)
-            ? Seat(guess: guess, ballast: ballast, lastFlownPath: lastFlownPath)
+            ? Seat(plane: plane, ballast: ballast, lastFlownPath: lastFlownPath)
             : seats[0]
         match = Match(playerCount: count, colours: colours)
-        seats = (0 ..< count).map { i in i == 0 ? first : Seat(guess: nil, ballast: Self.startingBallast) }
+        seats = (0 ..< count).map { i in i == 0 ? first : Seat(plane: .starter, ballast: Self.startingBallast) }
         loadSeat()
         roundWinners = []
         finishedRound = 0
@@ -187,16 +263,16 @@ final class GameModel {
 
     private func saveSeat() {
         guard seats.indices.contains(match.current) else { return }
-        seats[match.current] = Seat(guess: guess, ballast: ballast, lastFlownPath: lastFlownPath)
+        seats[match.current] = Seat(plane: plane, ballast: ballast, lastFlownPath: lastFlownPath)
     }
 
     private func loadSeat() {
         guard seats.indices.contains(match.current) else { return }
         let seat = seats[match.current]
-        guess = seat.guess
+        plane = seat.plane
         ballast = seat.ballast
         lastFlownPath = seat.lastFlownPath
-        lastResult = nil
+        lastStars = 0
     }
 
     /// Hands the device to the next player.
@@ -212,6 +288,7 @@ final class GameModel {
     func launch(autopilot: Autopilot? = nil) {
         isReplayPlaying = false
         showingPlayers = false
+        showingBuilder = false
         flightCount += 1
         scene.launch(autopilot: autopilot)
         phase = .flying
@@ -230,7 +307,7 @@ final class GameModel {
                 if demo == nil { UserDefaults.standard.set(distance, forKey: Self.bestKey) }
             }
         }
-        lastResult = guess.map { LandingResult(guess: $0, flownDistance: distance) }
+        lastStars = StarFlags.stars(forDistance: distance)
         let run = scene.ghostRun()
         let newGhost = match.record(run)
         if match.isMultiplayer {
@@ -272,6 +349,20 @@ final class GameModel {
         isReplayPlaying = false
         scene.exitReplay()
         phase = .ended(lastOutcome)
+    }
+
+    /// Alone, his plane is kept for next time. The first player's plane in
+    /// a game is his too, so it's kept from that seat as well.
+    private func savePlane() {
+        guard demo == nil, !match.isMultiplayer || match.current == 0,
+              let data = try? JSONEncoder().encode(plane) else { return }
+        UserDefaults.standard.set(data, forKey: Self.planeKey)
+    }
+
+    /// The lead's place is kept with the plane, from the same seat.
+    private func saveBallast() {
+        guard demo == nil, !match.isMultiplayer || match.current == 0 else { return }
+        UserDefaults.standard.set(ballast, forKey: Self.ballastKey)
     }
 
     func toggleReplayPlaying() {

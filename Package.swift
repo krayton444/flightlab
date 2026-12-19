@@ -11,8 +11,9 @@ let package = Package(
     targets: [
         .target(name: "FlightCore"),
         .testTarget(name: "FlightCoreTests", dependencies: ["FlightCore"]),
-        // Game rules (prediction scoring), separate from the flight model.
-        .target(name: "FlightGame"),
+        // Game rules (stars, players, the hangar's checks), on top of the
+        // flight model.
+        .target(name: "FlightGame", dependencies: ["FlightCore"]),
         .testTarget(name: "FlightGameTests", dependencies: ["FlightGame"])
     ]
 )

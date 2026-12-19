@@ -100,6 +100,35 @@ zero, because an aft CG trims at a higher angle of attack, which brings the wing
 closer to its stall break; the aircraft stalls and departs before it becomes
 statically unstable. This is real behaviour, not a modelling artefact.
 
+## Parts and the hands-off check
+
+The parts picker (`PlaneBuild`) swaps parts on the reference glider rather
+than building from nothing. `Catalog.airframe(for:ballast:)` starts from the
+reference airframe at the ballast setting and adds the difference each swap
+makes to mass, balance point and pitch inertia; the panels are the chosen
+parts'. So the reference build is exactly `Catalog.referenceGlider` at every
+ballast setting (a test holds this), and the ballast slider still means "where
+the reference glider's balance point would be". A nose weight pulls the balance
+point forward, a short body moves the tail in, a bigger tail moves the neutral
+point aft, no tail leaves it ahead of any balance point, and the propeller
+gives thrust for the first `Catalog.motorSeconds` (5 s) of a flight.
+
+The balance track in the hangar is measured, not estimated. `HandsOff` flies
+each build hands-off at 24 ballast settings (every 5 mm from −0.130 to
+−0.015 m), launched level at 11 m/s from 30 m, and sorts each into:
+
+- **tumbles** — pitch passes 90°;
+- **twitchy** — after settling, speed falls under 1.08 × stall speed
+  (porpoising into the stall);
+- **dives** — steady, but arrives faster or steeper than a gentle touchdown;
+- **steady** — steady and lands gently.
+
+For the reference glider that reads tumbles to −0.070, twitchy at −0.065 and
+−0.060, steady from −0.055 to −0.020, dives at −0.015, which matches the
+table above. Some builds have no steady stretch at all (no tail; a small wing
+with a nose weight dives at every setting). That is the honest answer for
+those builds and the track shows it.
+
 ## Integrator
 
 Classical RK4 on the six-element state. Validated stable at every timestep from

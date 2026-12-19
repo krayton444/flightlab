@@ -11,7 +11,7 @@ struct ReplayControls: View {
             // upright phone the speed label and Fly again go on a second row.
             let singleRow = geo.size.width >= (compact ? 600 : 700)
             VStack(spacing: 0) {
-                ArrowKey(showGuess: model.lastResult != nil)
+                ArrowKey()
                     .padding(.horizontal, 16)
                     .padding(.top, compact ? 8 : 20)
                     .reportFrame { model.scene.legendFrame = $0 }
@@ -120,7 +120,6 @@ private struct Scrubber: View {
 /// on a phone the items wrap onto as many rows as the width needs, and an
 /// item is never split.
 private struct ArrowKey: View {
-    var showGuess = false
     @Environment(\.compactLayout) private var compact
 
     var body: some View {
@@ -134,9 +133,7 @@ private struct ArrowKey: View {
             KeyItem(colour: Color(uiColor: ReplayOverlayNode.stallRed), symbol: "exclamationmark.triangle.fill", text: "stalled")
             KeyItem(colour: .white, symbol: "circle.lefthalf.filled", text: "balance point")
             KeyItem(colour: Color(uiColor: ReplayOverlayNode.neutralPointBlue), symbol: "diamond.fill", text: "neutral point")
-            if showGuess {
-                KeyItem(colour: Color(uiColor: FlightScene.guessColour), symbol: "flag.fill", text: "your guess")
-            }
+            KeyItem(colour: Color(uiColor: StarFlagNode.gold), symbol: "flag.fill", text: "star flag")
         }
         .padding(.horizontal, compact ? 14 : 18)
         .padding(.vertical, compact ? 8 : 10)
