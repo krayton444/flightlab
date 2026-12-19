@@ -3,8 +3,8 @@ import SwiftUI
 
 /// How each player colour is drawn: bright enough for a ghost glider seen
 /// through at half strength against the sky and the grass, and dark enough
-/// for white text on a chip. Orange is left out on purpose: it is his guess
-/// flag's colour.
+/// for white text on a chip. Orange is left out on purpose: it is the
+/// launch marker's and the Throw button's colour.
 extension PlayerColour {
     private var rgb: (r: Double, g: Double, b: Double) {
         switch self {

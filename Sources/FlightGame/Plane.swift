@@ -1,7 +1,7 @@
 import Foundation
 import FlightCore
 
-/// A player's own aircraft: the parts, the paint and the name painted on it.
+/// A player's own aircraft: the parts, the paint and its name.
 public struct Plane: Codable, Hashable, Sendable {
     /// Paint colours. No reds or oranges: those are how the replay shows a
     /// stalled wing and the danger end of the ballast track.
@@ -32,6 +32,19 @@ public struct Plane: Codable, Hashable, Sendable {
     public var build: PlaneBuild
     public var bodyPaint: Paint
     public var wingPaint: Paint
+
+    private enum CodingKeys: String, CodingKey {
+        case name, build, bodyPaint, wingPaint
+    }
+
+    /// A saved plane goes through the same name rules as a new one.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: try c.decode(String.self, forKey: .name),
+                  build: try c.decode(PlaneBuild.self, forKey: .build),
+                  bodyPaint: try c.decode(Paint.self, forKey: .bodyPaint),
+                  wingPaint: try c.decode(Paint.self, forKey: .wingPaint))
+    }
 
     public init(name: String = Plane.defaultName, build: PlaneBuild = .reference,
                 bodyPaint: Paint = .blue, wingPaint: Paint = .yellow) {

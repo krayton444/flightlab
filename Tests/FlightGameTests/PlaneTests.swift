@@ -9,6 +9,14 @@ final class PlaneTests: XCTestCase {
         XCTAssertEqual(Plane.cleanName("Supercalifragilistic").count, Plane.maxNameLength)
     }
 
+    func testASavedNameIsCleanedOnLoad() throws {
+        let json = #"{"name":"  A very very long plane name  ","build":{"wing":"large","tail":"small","body":"long","nose":"plain"},"bodyPaint":"blue","wingPaint":"yellow"}"#
+        let plane = try JSONDecoder().decode(Plane.self, from: Data(json.utf8))
+        XCTAssertEqual(plane.name, Plane.cleanName("A very very long plane name"))
+        XCTAssertLessThanOrEqual(plane.name.count, Plane.maxNameLength)
+        XCTAssertEqual(plane.build.wing, .large)
+    }
+
     func testPlaneRoundTripsThroughJSON() throws {
         let plane = Plane(name: "Hawk", build: PlaneBuild(wing: .large, nose: .weight),
                           bodyPaint: .green, wingPaint: .white)

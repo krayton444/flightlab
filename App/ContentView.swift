@@ -141,21 +141,24 @@ struct HangarPanel: View {
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             BalanceView(build: model.plane.build, ballast: model.ballast)
                 .frame(height: compact ? 46 : 58)
-            BallastTrack(value: $model.ballast, bands: model.bands)
+            // While a new build is being measured, the track is plain and the
+            // chip says so, rather than showing the last build's reading.
+            BallastTrack(value: $model.ballast, bands: model.checkingBands ? [] : model.bands)
                 .frame(height: 30)
             HStack(spacing: 10) {
                 StabilityMeter(fraction: model.stabilityFraction, stability: model.stability)
                     .frame(height: 12)
                 // White on a solid chip of the meter's colour: green text on
                 // the grey glass was hard to read.
-                Text(Self.word(for: model.stability))
+                Text(model.checkingBands ? "Checking" : Self.word(for: model.stability))
                     .font(.system(size: compact ? 14 : 16, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Self.chipColour(for: model.stability), in: Capsule())
+                    .background(model.checkingBands ? Color.gray : Self.chipColour(for: model.stability),
+                                in: Capsule())
                     .frame(width: compact ? 84 : 94, alignment: .trailing)
             }
         }
@@ -461,7 +464,8 @@ private struct EndCard: View {
     }
 }
 
-/// How far it flew, his best, and how far the next star flag is, in feet.
+/// How far it flew, his best, and how much farther the next star flag is,
+/// in feet.
 struct FlightNumbers: View {
     let model: GameModel
     @Environment(\.compactLayout) private var compact
@@ -473,7 +477,8 @@ struct FlightNumbers: View {
                 tile("best", FeetText.feet(best), highlight: model.lastWasBest)
             }
             if let next = StarFlags.nextFlag(after: model.lastDistance) {
-                tile("next star", FeetText.feet(next), colour: Color(uiColor: StarFlagNode.gold))
+                tile("to next star", FeetText.feet(next - model.lastDistance),
+                     colour: Color(uiColor: StarFlagNode.gold))
             }
         }
     }

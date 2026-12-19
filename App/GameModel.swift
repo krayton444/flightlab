@@ -96,8 +96,12 @@ final class GameModel {
     /// tumbles.
     nonisolated static let porpoiseThreshold = -0.058
     var ballast: Double = GameModel.startingBallast {
-        didSet { scene.setPlane(plane, ballast: ballast) }
+        didSet {
+            scene.setPlane(plane, ballast: ballast)
+            if ballast != oldValue { saveBallast() }
+        }
     }
+    private static let ballastKey = "FLBallast"
     /// What a hands-off throw does at every slider position, for this
     /// plane's parts: the colours on the ballast track.
     private(set) var bands: [Ballast.Stability] = []
@@ -181,6 +185,11 @@ final class GameModel {
             if let data = UserDefaults.standard.data(forKey: Self.planeKey),
                let saved = try? JSONDecoder().decode(Plane.self, from: data) {
                 plane = saved
+            }
+            // The lead goes where he left it for that plane.
+            if UserDefaults.standard.object(forKey: Self.ballastKey) != nil {
+                let saved = UserDefaults.standard.double(forKey: Self.ballastKey)
+                ballast = min(max(saved, Catalog.ballastRange.lowerBound), Catalog.ballastRange.upperBound)
             }
         }
         // Observers don't run in init: put the plane in the scene by hand.
@@ -348,6 +357,12 @@ final class GameModel {
         guard demo == nil, !match.isMultiplayer || match.current == 0,
               let data = try? JSONEncoder().encode(plane) else { return }
         UserDefaults.standard.set(data, forKey: Self.planeKey)
+    }
+
+    /// The lead's place is kept with the plane, from the same seat.
+    private func saveBallast() {
+        guard demo == nil, !match.isMultiplayer || match.current == 0 else { return }
+        UserDefaults.standard.set(ballast, forKey: Self.ballastKey)
     }
 
     func toggleReplayPlaying() {

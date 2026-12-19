@@ -44,7 +44,12 @@ final class AircraftNode: SKNode {
     private func build() {
         // The ballast: a lead block in the fuselage, drawn where the slider
         // puts it.
-        let leadX = Ballast.weightX(forCentreOfGravity: ballast)
+        // Kept inside the body, where the slider would put it outside a
+        // short one.
+        var leadX = Ballast.weightX(forCentreOfGravity: ballast)
+        if let body = airframe.panels.first(where: { $0.role == .body }) {
+            leadX = min(max(leadX, body.x - 0.5 * body.chord + 0.05), body.x + 0.5 * body.chord - 0.05)
+        }
         let lead = SKShapeNode(rectOf: CGSize(width: Units.points(0.07), height: Units.points(0.035)),
                                cornerRadius: Units.points(0.006))
         lead.fillColor = SKColor(white: 0.32, alpha: 1)
