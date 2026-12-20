@@ -35,11 +35,13 @@ enum PlaneArt {
         var z: CGFloat
     }
 
-    /// Fuselage depth, metres. The art is stretched lengthways to run from
-    /// the nose to the tail's mounting point.
-    static let bodyHeight = 0.12
-    /// Fin height for the small tail; the large one scales with its span.
-    static let finHeight = 0.12
+    /// Fuselage depth, metres, as the artist drew it. The art is drawn to
+    /// the body panel's length; it is stretched lengthways a little further,
+    /// to reach back to the tail's mounting point.
+    static var bodyHeight: Double {
+        let s = sprite("fuselage-long")
+        return s.opaque.height * s.metresPerPixel
+    }
     static let canopyWidth = 0.16
     static let propellerHeight = 0.22
     static let noseWeightDiameter = 0.065
@@ -57,7 +59,8 @@ enum PlaneArt {
         return (front, back)
     }
 
-    static func pieces(panels: [Panel], nose: PlaneBuild.Nose) -> [Piece] {
+    /// `finScale` shrinks the fin alone, for a picture too short for it.
+    static func pieces(panels: [Panel], nose: PlaneBuild.Nose, finScale: Double = 1) -> [Piece] {
         var pieces: [Piece] = []
         if let body = panels.first(where: { $0.role == .body }), let span = bodySpan(panels: panels) {
             let name = body.chord > 0.85 ? "fuselage-long" : "fuselage-short"
@@ -124,7 +127,7 @@ enum PlaneArt {
                 rotation: rotation, paint: .wing, z: isWing ? 3 : 2.2))
 
             // The fin stands over the stabiliser's trailing edge, at the
-            // same width scale, stretched up to a fin that reads at a glance.
+            // size the artist drew it.
             if panel.role == .tail {
                 let finName = name.replacingOccurrences(of: "-stab", with: "-fin")
                 let f = sprite(finName)
@@ -132,12 +135,11 @@ enum PlaneArt {
                 let c = cos(rotation), sn = sin(rotation)
                 let teBody = CGPoint(x: panel.x + teOffset.x * c - teOffset.y * sn,
                                      y: panel.y + teOffset.x * sn + teOffset.y * c)
-                let height = finHeight * (panel.chord < 0.13 ? 1 : 1.17)
-                let my = height / f.opaque.height
+                let mf = f.metresPerPixel * finScale
                 pieces.append(Piece(
                     image: finName, role: .fin,
-                    position: CGPoint(x: teBody.x, y: teBody.y + (f.root.y - f.trailingEdge.y) * m),
-                    size: CGSize(width: f.size.width * m, height: f.size.height * my),
+                    position: CGPoint(x: teBody.x, y: teBody.y + (f.root.y - f.trailingEdge.y) * mf),
+                    size: CGSize(width: f.size.width * mf, height: f.size.height * mf),
                     anchor: CGPoint(x: f.root.x / f.size.width, y: f.root.y / f.size.height),
                     rotation: 0, paint: .body, z: 2))
             }
@@ -156,6 +158,12 @@ enum PlaneArt {
             size: CGSize(width: p.size.width * m, height: p.size.height * m),
             anchor: CGPoint(x: p.opaque.midX / p.size.width, y: p.opaque.midY / p.size.height),
             rotation: 0, paint: .none, z: 2.5)
+    }
+
+    /// A crash sprite's length as the artist drew it, metres.
+    static func crashLength(_ name: String) -> Double {
+        let s = sprite(name)
+        return s.opaque.width * s.metresPerPixel
     }
 
     /// One crash sprite, `length` metres along its opaque part, uniformly
