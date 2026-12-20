@@ -52,24 +52,19 @@ struct ContentView: View {
     }
 
     /// What the stars are for this throw. A tap picks the mission: the
-    /// flags for distance, the landing strip, or the bomb run.
+    /// bomb run's stages, the main game, or free play: the flags for
+    /// distance, or the landing strip.
     private var flagsHint: some View {
         Menu {
-            ForEach(Mission.allCases, id: \.self) { mission in
-                Button {
-                    model.mission = mission
-                } label: {
-                    if mission == model.mission {
-                        Label(mission.title, systemImage: "checkmark")
-                    } else {
-                        Text(mission.title)
-                    }
-                }
+            Section("Bomb run") { missionButton(.drop) }
+            Section("Free play") {
+                missionButton(.distance)
+                missionButton(.strip)
             }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "star.fill")
-                Text(model.mission.hint)
+                Text(model.mission == .drop ? "Bomb run: stage \(model.bombStage)" : model.mission.hint)
                 Image(systemName: "chevron.down")
                     .font(.system(size: isCompact ? 13 : 15, weight: .heavy))
             }
@@ -82,6 +77,18 @@ struct ContentView: View {
             .background(Color(uiColor: StarFlagNode.gold).opacity(0.9), in: Capsule())
         }
         .accessibilityLabel("Mission: \(model.mission.title)")
+    }
+
+    private func missionButton(_ mission: Mission) -> some View {
+        Button {
+            model.mission = mission
+        } label: {
+            if mission == model.mission {
+                Label(mission.title, systemImage: "checkmark")
+            } else {
+                Text(mission.title)
+            }
+        }
     }
 
     /// On a bomb run, the button that lets the bomb go.
@@ -124,6 +131,13 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, isCompact ? 10 : 24)
+                if model.mission == .drop {
+                    BombStageBar(model: model)
+                        .padding(.horizontal, 16)
+                        .padding(.top, isCompact ? 6 : 10)
+                        .reportFrame { model.scene.stageBarFrame = $0 }
+                        .onDisappear { model.scene.stageBarFrame = nil }
+                }
                 Spacer()
                 // The hangar beside Throw where there's room, above it on a
                 // phone held upright.
@@ -165,6 +179,14 @@ struct ContentView: View {
             .animation(.easeOut(duration: 0.2), value: model.showingBuilder)
         case .flying:
             dropButton
+            if model.mission == .drop && model.nextWind != 0 {
+                VStack {
+                    WindBadge(windX: model.nextWind)
+                        .padding(.top, isCompact ? 8 : 20)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+            }
         case .ended(let outcome):
             EndCard(model: model, outcome: outcome)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -469,6 +491,13 @@ private struct EndCard: View {
                     Text(model.missionDetail)
                         .font(.system(size: compact ? 15 : 18, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.9))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: compact ? 320 : 440)
+                }
+                if !model.missionNote.isEmpty {
+                    Text(model.missionNote)
+                        .font(.system(size: compact ? 15 : 18, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color(red: 1.0, green: 0.62, blue: 0.25))
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: compact ? 320 : 440)
                 }

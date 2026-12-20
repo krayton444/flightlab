@@ -472,6 +472,87 @@ final class DemoDirector {
                     d.model?.mission = .distance
                 }
             ]
+        case "stages":
+            // The bomb run's stages, all hands off at the best balance unless
+            // said. Release points from the Python reference (Dec 20):
+            // stage 1 at 131 m hits the big shed; a push down and a release
+            // at 140 m, 7 m up, hits it but the blast (about 5 m off)
+            // rattles the plane; a steeper push with no drop flies into the
+            // shed. Stage 2 from the 50 m cliff at 121 m; stage 3 with a
+            // 4 m/s tailwind at 107 m; stage 4 the truck at 225 m.
+            let past = { (x: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.state.x ?? 0) >= x } }
+            let boom = { (t: Double) in { (d: DemoDirector) -> Bool in
+                guard let scene = d.model?.scene, scene.bombExploded else { return false }
+                return scene.sinceBoom >= t
+            } }
+            let log = { (d: DemoDirector) -> Void in
+                guard let m = d.model else { return }
+                let s = m.scene
+                NSLog("FLDemo stage %d: let go at %.1f m (%.1f m up), went off at %.1f m (%.1f m up), target at %.1f m, blast %@, into target %@, %d stars: %@ | %@ | %@",
+                      m.bombStage, s.bombReleaseX ?? -1, s.bombReleaseHeight ?? -1,
+                      s.bombImpact?.x ?? -1, s.bombImpact?.y ?? -1, s.boomTargetX ?? -1,
+                      "\(s.blastEffect)" as NSString, s.crashedIntoTarget ? "yes" : "no", m.lastStars,
+                      m.missionResult as NSString, m.missionDetail as NSString, m.missionNote as NSString)
+            }
+            let fly = { (stage: Int, title: String, pilot: Autopilot, dropAt: Double?) -> [Step] in
+                var steps = [
+                    Step(name: "stage \(stage) \(title) planning", isReady: afterEnd(5)) { d in
+                        d.model?.plan()
+                        d.model?.unlockAllStagesForDemo()
+                        d.model?.bombStage = stage
+                        if stage == 3 { d.model?.setWind(tailwind: true) }
+                    },
+                    Step(name: "", isReady: waitForShot(3)) { $0.model?.launch(autopilot: pilot) }
+                ]
+                if let x = dropAt {
+                    steps.append(Step(name: "stage \(stage) let go", isReady: past(x)) { $0.model?.dropBomb() })
+                    steps.append(Step(name: "stage \(stage) bomb falling", isReady: wait(0.9)) { d in
+                        d.model?.scene.demoHold = 6
+                    })
+                }
+                steps.append(Step(name: "stage \(stage) \(title) bang", isReady: boom(0.5)) { d in
+                    d.model?.scene.demoHold = 6
+                })
+                steps.append(Step(name: "stage \(stage) \(title) end card", isReady: afterEnd(1.5)) { d in log(d) })
+                return steps
+            }
+            var steps = [
+                Step(name: "stage 1 only, the rest locked", isReady: wait(1.5)) { d in
+                    d.model?.mission = .drop
+                    d.model?.bombStage = 1
+                },
+                Step(name: "", isReady: waitForShot(3)) { $0.model?.launch(autopilot: Autopilot([])) },
+                Step(name: "stage 1 let go", isReady: past(131)) { $0.model?.dropBomb() },
+                Step(name: "stage 1 direct hit", isReady: boom(0.5)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "stage 1 end card, stage 2 open", isReady: afterEnd(1.5)) { d in log(d) },
+                Step(name: "stage 2 open on the planning screen", isReady: afterEnd(5)) { $0.model?.plan() },
+                Step(name: "", isReady: waitForShot(3)) { d in
+                    d.model?.launch(autopilot: Autopilot([(2, 7, -0.5), (7, 60, 0.6)]))
+                },
+                Step(name: "stage 1 flew into the shed", isReady: boom(0.4)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "stage 1 flew into the shed end card", isReady: afterEnd(1.5)) { d in log(d) },
+                Step(name: "", isReady: afterEnd(5)) { $0.model?.plan() },
+                Step(name: "", isReady: wait(2)) { d in
+                    d.model?.launch(autopilot: Autopilot([(3, 7, -0.5), (7, 60, 0.6)]))
+                },
+                Step(name: "stage 1 let go low", isReady: past(140)) { $0.model?.dropBomb() },
+                Step(name: "stage 1 blast rattles the plane", isReady: boom(0.3)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "stage 1 rattled end card", isReady: afterEnd(1.5)) { d in log(d) }
+            ]
+            steps += fly(2, "high cliff", Autopilot([]), 121)
+            steps += fly(3, "tailwind", Autopilot([]), 107)
+            steps += fly(4, "truck", Autopilot([]), 225)
+            steps.append(Step(name: "truck replay, the bang", isReady: afterEnd(5)) { d in
+                guard let m = d.model else { return }
+                m.openReplay()
+                m.isReplayPlaying = false
+                m.replayTime = m.scene.recordingDuration + 0.9
+            })
+            steps.append(Step(name: "done", isReady: wait(8)) { d in
+                d.model?.closeReplay()
+                d.model?.plan()
+            })
+            return steps
         default:
             return [
                 Step(name: "launch stall", isReady: wait(1.5)) { $0.model?.launch(autopilot: stall) },

@@ -54,10 +54,17 @@ public struct Simulator: Sendable {
     /// genuinely instructive. Raise it if playtesting says the oscillation
     /// outlasts a ten-year-old's patience. See Docs/PHYSICS.md.
     public var pitchDamping: Double
+    /// Steady wind along the ground, m/s: positive blows the way he flies
+    /// (a tailwind), negative into his face (a headwind). The air itself
+    /// moves, so every surface feels the flow relative to the air, not the
+    /// ground; a plane that is slow through the air is pushed around more,
+    /// for longer. Zero, the default, is still air.
+    public var windX: Double
 
-    public init(airframe: Airframe, pitchDamping: Double = 0) {
+    public init(airframe: Airframe, pitchDamping: Double = 0, windX: Double = 0) {
         self.airframe = airframe
         self.pitchDamping = pitchDamping
+        self.windX = windX
     }
 
     private struct Derivative {
@@ -67,9 +74,11 @@ public struct Simulator: Sendable {
     private func derivative(_ s: FlightState, elevator: Double) -> (Derivative, AeroLoads) {
         let c = cos(s.pitch), sn = sin(s.pitch)
 
-        // Rotate world velocity into body frame.
-        let bodyVx =  s.velocityX * c + s.velocityY * sn
-        let bodyVy = -s.velocityX * sn + s.velocityY * c
+        // Rotate the velocity through the air (ground velocity less the
+        // wind) into body frame.
+        let airVx = s.velocityX - windX
+        let bodyVx =  airVx * c + s.velocityY * sn
+        let bodyVy = -airVx * sn + s.velocityY * c
 
         let loads = airframe.loads(
             velocityX: bodyVx, velocityY: bodyVy,
@@ -116,7 +125,8 @@ public struct Simulator: Sendable {
         d.dPitchRate = (k1.dPitchRate + 2 * k2.dPitchRate + 2 * k3.dPitchRate + k4.dPitchRate) / 6
 
         let next = advance(s, d, dt)
-        let aoa = next.pitch - next.flightPathAngle
+        // Angle of attack is against the air the plane moves through.
+        let aoa = next.pitch - atan2(next.velocityY, next.velocityX - windX)
         let normalAccel = (d.dvx * -sin(next.pitch) + d.dvy * cos(next.pitch))
         let g = normalAccel / Physics.gravity + cos(next.pitch)
 
