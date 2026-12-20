@@ -25,7 +25,7 @@ struct ContentView: View {
 
                 // SwiftUI keeps these inside the safe area: clear of the
                 // camera cutout, the rounded corners and the home indicator.
-                overlay
+                overlay(width: geo.size.width)
                     .animation(.easeOut(duration: 0.2), value: model.phase)
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -39,9 +39,11 @@ struct ContentView: View {
         }
     }
 
-    private var hangar: some View {
+    /// Narrower in a narrow window, such as one side of Split View, so it
+    /// never runs off the edge.
+    private func hangar(width: CGFloat) -> some View {
         HangarPanel(model: model)
-            .frame(width: isCompact ? 300 : 360)
+            .frame(width: min(isCompact ? 300 : 360, max(240, width - 32)))
     }
 
     /// What the stars are for this throw. A tap picks the mission: the
@@ -99,7 +101,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var overlay: some View {
+    private func overlay(width: CGFloat) -> some View {
         switch model.phase {
         case .ready:
             // Planning: the whole course with its star flags, the hangar,
@@ -121,8 +123,8 @@ struct ContentView: View {
                 // The hangar beside Throw where there's room, above it on a
                 // phone held upright.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: 20) { hangar; throwButton }
-                    VStack(spacing: 12) { hangar; throwButton }
+                    HStack(alignment: .bottom, spacing: 20) { hangar(width: width); throwButton }
+                    VStack(spacing: 12) { hangar(width: width); throwButton }
                 }
                 .padding(.horizontal, 16)
                 .reportFrame { model.scene.planningPanelFrame = $0 }

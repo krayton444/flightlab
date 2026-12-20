@@ -2,11 +2,12 @@
 # Create and boot a simulator for the demo run, on the newest installed iOS
 # runtime.
 #
-#   ci/make-simulator.sh [ipad|iphone]
+#   ci/make-simulator.sh [ipad|iphone|ipad-large]
 #
 # ipad (the default) prefers the 9th-gen iPad, the device the game is for.
 # iphone prefers the iPhone 16 Pro, the phone it is played on, which has the
-# Dynamic Island cutout.
+# Dynamic Island cutout. ipad-large prefers a 13-inch iPad, with room round
+# an iPhone Duo-sized window for the Duo stand-in (App/DuoStandIn.swift).
 # Prints `udid=...` on stdout for $GITHUB_OUTPUT; everything else goes to stderr.
 set -euo pipefail
 
@@ -25,6 +26,15 @@ supported = [d["identifier"] for d in runtime.get("supportedDeviceTypes", [])] o
 if kind == "iphone":
     preferred = ["iPhone-16-Pro", "iPhone-17-Pro", "iPhone-15-Pro"]
     family = ".iPhone"
+elif kind == "ipad-large":
+    # Any model of these; the suffixes vary with the chip.
+    family = ".iPad"
+    for want in ["iPad-Pro-13-inch", "iPad-Air-13-inch", "iPad-Pro-12-9-inch"]:
+        hit = next((s for s in supported if want in s), None)
+        if hit:
+            print(runtime["identifier"], hit)
+            sys.exit(0)
+    preferred = []
 else:
     preferred = ["iPad-9th-generation", "iPad-10th-generation", "iPad-A16"]
     family = ".iPad"

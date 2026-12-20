@@ -8,10 +8,16 @@ struct FlightLabApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model)
-                .statusBarHidden(true)
-                .persistentSystemOverlays(.hidden)
-                .task { DemoOrientation.apply() }
+            Group {
+                if let standIn = DuoStandIn.shared {
+                    DuoStandInView(model: model, standIn: standIn)
+                } else {
+                    ContentView(model: model)
+                }
+            }
+            .statusBarHidden(true)
+            .persistentSystemOverlays(.hidden)
+            .task { DemoOrientation.apply() }
         }
     }
 }
