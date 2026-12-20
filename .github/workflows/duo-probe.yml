@@ -1,0 +1,30 @@
+name: Duo probe
+on:
+  push:
+    branches: [duo-probe]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          sw_vers || true
+          ls -d /Applications/Xcode* || true
+          xcodebuild -version || true
+          for x in /Applications/Xcode*.app; do
+            echo "=== $x"
+            DEVELOPER_DIR=$x/Contents/Developer xcodebuild -version 2>/dev/null | head -2
+            DEVELOPER_DIR=$x/Contents/Developer xcodebuild -showsdks 2>/dev/null | grep -i iphone || true
+          done
+          echo "=== runtimes"; xcrun simctl list runtimes
+          echo "=== devicetypes (Duo / iPhone)"; xcrun simctl list devicetypes | grep -i -E "duo|fold|iPhone 1[6-9]|iPhone 2" || true
+          for x in /Applications/Xcode_27*.app; do
+            [ -d "$x" ] || continue
+            echo "=== simctl via $x"
+            DEVELOPER_DIR=$x/Contents/Developer xcrun simctl list runtimes
+            DEVELOPER_DIR=$x/Contents/Developer xcrun simctl list devicetypes | grep -i -E "duo|fold" || true
+            DEVELOPER_DIR=$x/Contents/Developer xcrun simctl help io 2>&1 | head -60 || true
+          done
