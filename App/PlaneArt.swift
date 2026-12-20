@@ -35,13 +35,20 @@ enum PlaneArt {
         var z: CGFloat
     }
 
-    /// Fuselage depth, metres, as the artist drew it. The art is drawn to
-    /// the body panel's length; it is stretched lengthways a little further,
-    /// to reach back to the tail's mounting point.
-    static var bodyHeight: Double {
-        let s = sprite("fuselage-long")
+    /// The fuselage sprite for a body panel.
+    static func hullSprite(for body: Panel) -> String {
+        body.chord > 0.85 ? "fuselage-long" : "fuselage-short"
+    }
+
+    /// Fuselage depth, metres, as the artist drew that hull. The art is
+    /// drawn to the body panel's length; it is stretched lengthways a little
+    /// further, to reach back to the tail's mounting point.
+    static func bodyHeight(panels: [Panel]) -> Double {
+        let body = panels.first { $0.role == .body }
+        let s = sprite(body.map(hullSprite) ?? "fuselage-long")
         return s.opaque.height * s.metresPerPixel
     }
+
     static let canopyWidth = 0.16
     static let propellerHeight = 0.22
     static let noseWeightDiameter = 0.065
@@ -63,8 +70,9 @@ enum PlaneArt {
     static func pieces(panels: [Panel], nose: PlaneBuild.Nose, finScale: Double = 1) -> [Piece] {
         var pieces: [Piece] = []
         if let body = panels.first(where: { $0.role == .body }), let span = bodySpan(panels: panels) {
-            let name = body.chord > 0.85 ? "fuselage-long" : "fuselage-short"
+            let name = hullSprite(for: body)
             let s = sprite(name)
+            let bodyHeight = s.opaque.height * s.metresPerPixel
             let mx = (span.front - span.back) / s.opaque.width
             let my = bodyHeight / s.opaque.height
             pieces.append(Piece(
@@ -166,11 +174,14 @@ enum PlaneArt {
         return s.opaque.width * s.metresPerPixel
     }
 
-    /// One crash sprite, `length` metres along its opaque part, uniformly
-    /// scaled, anchored at its middle.
-    static func crashPiece(_ name: String, length: Double) -> (size: CGSize, height: Double) {
+    /// One crash sprite, `length` metres along its opaque part, anchored at
+    /// its middle. Uniformly scaled, unless `stretch` lengthens it alone, as
+    /// the hull is stretched to reach the tail.
+    static func crashPiece(_ name: String, length: Double,
+                           stretch: Double = 1) -> (size: CGSize, height: Double) {
         let s = sprite(name)
         let m = length / s.opaque.width
-        return (CGSize(width: s.size.width * m, height: s.size.height * m), s.opaque.height * m)
+        let my = m / stretch
+        return (CGSize(width: s.size.width * m, height: s.size.height * my), s.opaque.height * my)
     }
 }
