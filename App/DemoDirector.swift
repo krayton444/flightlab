@@ -338,6 +338,78 @@ final class DemoDirector {
                 },
                 Step(name: "done", isReady: wait(hold)) { _ in }
             ]
+        case "duo":
+            // The iPhone Duo stand-in (DuoStandIn): the hangar and parts on
+            // each screen, a flight folded and unfolded part way through, a
+            // replay folded part way through, and Split View. After each fold
+            // it writes whether the same flight or replay kept going.
+            let flown = { (t: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.simTime ?? 0) >= t } }
+            let to = { (posture: DuoStandIn.Posture) in
+                { (d: DemoDirector) -> Void in DuoStandIn.shared?.posture = posture }
+            }
+            let hold = { (d: DemoDirector) -> Void in d.model?.scene.demoHold = 8 }
+            let fold = { (posture: DuoStandIn.Posture) in
+                { (d: DemoDirector) -> Void in
+                    d.markBeforeFold()
+                    DuoStandIn.shared?.posture = posture
+                }
+            }
+            return [
+                Step(name: "planning, outer screen upright", isReady: wait(2.5)) { _ in },
+                Step(name: "", isReady: waitForShot(2)) { $0.model?.showingBuilder = true },
+                Step(name: "parts picker, outer screen upright", isReady: wait(1.2)) { _ in },
+                Step(name: "", isReady: waitForShot(2), action: to(.innerUpright)),
+                Step(name: "unfolded, parts picker on the inner screen", isReady: wait(1.2)) { _ in },
+                Step(name: "", isReady: waitForShot(2)) { d in
+                    d.model?.showingBuilder = false
+                    to(.innerUpright)(d)
+                },
+                Step(name: "planning, inner screen upright", isReady: wait(1.2)) { _ in },
+                Step(name: "", isReady: waitForShot(2), action: to(.innerSideways)),
+                Step(name: "planning, inner screen sideways", isReady: wait(1.2)) { _ in },
+                Step(name: "", isReady: waitForShot(2), action: to(.outerSideways)),
+                Step(name: "planning, outer screen sideways", isReady: wait(1.2)) { _ in },
+                Step(name: "launch gentle on the inner screen sideways", isReady: waitForShot(2)) { d in
+                    to(.innerSideways)(d)
+                    d.model?.launch(autopilot: gentle)
+                },
+                Step(name: "flying, inner screen sideways", isReady: flown(3), action: hold),
+                Step(name: "", isReady: flown(5), action: fold(.outerUpright)),
+                Step(name: "folded mid-flight, outer screen upright", isReady: flown(6.5)) { d in
+                    d.checkSameFlight()
+                    hold(d)
+                },
+                Step(name: "", isReady: flown(9), action: fold(.innerUpright)),
+                Step(name: "unfolded mid-flight, inner screen upright", isReady: flown(10.5)) { d in
+                    d.checkSameFlight()
+                    hold(d)
+                },
+                Step(name: "", isReady: flown(13), action: fold(.outerSideways)),
+                Step(name: "folded mid-flight, outer screen sideways", isReady: flown(14.5)) { d in
+                    d.checkSameFlight()
+                    hold(d)
+                },
+                Step(name: "", isReady: flown(16), action: to(.innerUpright)),
+                Step(name: "landed, inner screen upright", isReady: afterEnd(1.5)) { _ in },
+                Step(name: "", isReady: waitForShot(2), action: to(.outerUpright)),
+                Step(name: "end card, folded, outer screen upright", isReady: wait(1.2)) { _ in },
+                Step(name: "replay from 3 s on the outer screen", isReady: waitForShot(2)) { d in
+                    d.model?.openReplay()
+                    d.model?.replayTime = 3
+                },
+                Step(name: "", isReady: { d in (d.model?.replayTime ?? 0) >= 4 }, action: fold(.innerSideways)),
+                Step(name: "unfolded mid-replay, inner screen sideways", isReady: wait(1.2)) { d in
+                    d.checkSameReplay()
+                    d.model?.isReplayPlaying = false
+                },
+                Step(name: "", isReady: waitForShot(2), action: to(.innerSplit)),
+                Step(name: "replay in Split View, half the inner screen", isReady: wait(1.2)) { _ in },
+                Step(name: "", isReady: waitForShot(2)) { $0.model?.closeReplay() },
+                Step(name: "end card in Split View", isReady: wait(1.2)) { _ in },
+                Step(name: "", isReady: waitForShot(2)) { $0.model?.plan() },
+                Step(name: "planning in Split View", isReady: wait(1.5)) { _ in },
+                Step(name: "done", isReady: waitForShot(2)) { _ in }
+            ]
         case "missions":
             // The strip: the starting glider, nose-heavy, pushed down for
             // six seconds and flared, lands near the far end (Python
@@ -424,6 +496,37 @@ final class DemoDirector {
     /// last event is in (or after `longestShotWait`).
     private static func waitForShot(_ seconds: Double) -> (DemoDirector) -> Bool {
         { d in d.sinceLastStep >= seconds && (d.lastEventShot || d.sinceLastStep >= longestShotWait) }
+    }
+
+    // MARK: - Folds (the Duo stand-in)
+
+    private var foldMark: (flight: Int, time: Double)?
+
+    /// Notes which flight is going and how far it has got, or how far the
+    /// replay has got, just before a fold.
+    private func markBeforeFold() {
+        guard let model else { return }
+        let time = model.phase == .replay ? model.replayTime : model.scene.simTime
+        foldMark = (model.flightCount, time)
+    }
+
+    /// After a fold mid-flight: still the same flight, still going, and
+    /// further on than before. ci checks for "BROKEN".
+    private func checkSameFlight() {
+        guard let model, let mark = foldMark else { return }
+        let time = model.scene.simTime
+        let ok = model.flightCount == mark.flight && model.phase == .flying && time > mark.time
+        write(String(format: "%@ flight %d went from %.2f s to %.2f s across the fold",
+                     ok ? "kept going:" : "BROKEN:", model.flightCount, mark.time, time))
+    }
+
+    /// After a fold mid-replay: still the replay of the same flight, and
+    /// further on than before.
+    private func checkSameReplay() {
+        guard let model, let mark = foldMark else { return }
+        let ok = model.flightCount == mark.flight && model.phase == .replay && model.replayTime > mark.time
+        write(String(format: "%@ replay of flight %d went from %.2f s to %.2f s across the fold",
+                     ok ? "kept going:" : "BROKEN:", model.flightCount, mark.time, model.replayTime))
     }
 
     private func write(_ line: String) {

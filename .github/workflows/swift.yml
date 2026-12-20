@@ -110,3 +110,61 @@ jobs:
           name: flightlab-simulator-demo-${{ matrix.label }}
           path: artifacts/
           retention-days: 30
+
+  # The iPhone Duo needs Xcode 27.1 for its simulator, and the build servers
+  # stop at Xcode 26.6. Until they catch up, the game is run in a window the
+  # size of each Duo screen on a 13-inch iPad simulator (App/DuoStandIn.swift),
+  # folded and unfolded mid-flight and mid-replay.
+  ios-duo:
+    name: iOS app (iPhone Duo stand-in, both screens and folds)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      BUNDLE_ID: com.krayton444.flightlab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Create simulator
+        id: sim
+        run: ci/make-simulator.sh ipad-large >> "$GITHUB_OUTPUT"
+      - name: Build app for simulator
+        run: |
+          mkdir -p artifacts
+          if ! xcodebuild -project FlightLab.xcodeproj -scheme FlightLab -configuration Debug \
+              -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO build > artifacts/build.log 2>&1; then
+            grep -E "error:" artifacts/build.log | sort -u || true
+            tail -40 artifacts/build.log
+            exit 1
+          fi
+          echo "Warnings:"
+          grep -E "^/.*warning:" artifacts/build.log | sort -u || echo "none"
+      - name: Install app
+        run: xcrun simctl install "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/FlightLab.app
+      - name: Scripted Duo stand-in, folds mid-flight and mid-replay
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" duo 480 artifacts
+      - name: The same flight and replay kept going across every fold
+        run: |
+          cat artifacts/duo/demo-events.txt
+          grep -q "done" artifacts/duo/demo-events.txt || { echo "The script didn't finish"; exit 1; }
+          [ "$(grep -c "kept going" artifacts/duo/demo-events.txt)" -eq 4 ] || { echo "Expected 4 fold checks"; exit 1; }
+          if grep -q "BROKEN" artifacts/duo/demo-events.txt; then exit 1; fi
+      - name: Screenshot previews in the log
+        if: always()
+        run: |
+          # Only the screenshots taken for a named moment.
+          mkdir -p previews/duo/screenshots
+          cp artifacts/duo/screenshots/*-event-*.png previews/duo/screenshots/ 2>/dev/null || true
+          ci/previews.sh previews duo
+      - name: Upload screenshots, recordings and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flightlab-simulator-demo-duo
+          path: artifacts/
+          retention-days: 30

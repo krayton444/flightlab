@@ -3,6 +3,9 @@ import SpriteKit
 import FlightCore
 
 struct ContentView: View {
+    /// ContentView's safe area, which overlays report their frames in.
+    static let safeAreaSpace = "FlightLabSafeArea"
+
     let model: GameModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -25,11 +28,13 @@ struct ContentView: View {
 
                 // SwiftUI keeps these inside the safe area: clear of the
                 // camera cutout, the rounded corners and the home indicator.
-                overlay
+                overlay(width: geo.size.width)
                     .animation(.easeOut(duration: 0.2), value: model.phase)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .coordinateSpace(.named(Self.safeAreaSpace))
             .environment(\.compactLayout, isCompact)
+            .environment(\.safeAreaOrigin, CGPoint(x: geo.safeAreaInsets.leading, y: geo.safeAreaInsets.top))
             // The SpriteKit scene draws edge to edge, so it is told where the
             // safe area is and lays its meters out inside it.
             .onChange(of: geo.safeAreaInsets, initial: true) { _, insets in
@@ -39,9 +44,11 @@ struct ContentView: View {
         }
     }
 
-    private var hangar: some View {
+    /// Narrower in a narrow window, such as one side of Split View, so it
+    /// never runs off the edge.
+    private func hangar(width: CGFloat) -> some View {
         HangarPanel(model: model)
-            .frame(width: isCompact ? 300 : 360)
+            .frame(width: min(isCompact ? 300 : 360, max(240, width - 32)))
     }
 
     /// What the stars are for this throw. A tap picks the mission: the
@@ -99,7 +106,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var overlay: some View {
+    private func overlay(width: CGFloat) -> some View {
         switch model.phase {
         case .ready:
             // Planning: the whole course with its star flags, the hangar,
@@ -121,13 +128,16 @@ struct ContentView: View {
                 // The hangar beside Throw where there's room, above it on a
                 // phone held upright.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: 20) { hangar; throwButton }
-                    VStack(spacing: 12) { hangar; throwButton }
+                    HStack(alignment: .bottom, spacing: 20) { hangar(width: width); throwButton }
+                    VStack(spacing: 12) { hangar(width: width); throwButton }
                 }
                 .padding(.horizontal, 16)
                 .reportFrame { model.scene.planningPanelFrame = $0 }
                 .padding(.bottom, isCompact ? 16 : 40)
             }
+            // Full width, so the dimming behind the players and parts panels
+            // reaches both edges rather than stopping at the hangar's width.
+            .frame(maxWidth: .infinity)
             .overlay {
                 if model.showingPlayers {
                     ZStack {
@@ -666,17 +676,44 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Calls `action` with this view's frame in screen points (origin top
-    /// left), which is also the SpriteKit view's coordinate space, so the
-    /// scene can keep its meters out from under the overlay.
+    /// Calls `action` with this view's frame in the SpriteKit view's
+    /// coordinate space (points, origin at the top left of the window, safe
+    /// area included), so the scene can keep its meters out from under the
+    /// overlay. Measured from ContentView's safe area and moved by its
+    /// insets, rather than taken in global coordinates, so it is still right
+    /// when the game's window doesn't start at the top left of the screen.
     func reportFrame(_ action: @escaping (CGRect) -> Void) -> some View {
-        background {
+        modifier(FrameReporter(action: action))
+    }
+}
+
+private struct FrameReporter: ViewModifier {
+    let action: (CGRect) -> Void
+    @Environment(\.safeAreaOrigin) private var origin
+
+    func body(content: Content) -> some View {
+        content.background {
             GeometryReader { geo in
-                Color.clear.onChange(of: geo.frame(in: .global), initial: true) { _, frame in
+                let frame = geo.frame(in: .named(ContentView.safeAreaSpace))
+                    .offsetBy(dx: origin.x, dy: origin.y)
+                Color.clear.onChange(of: frame, initial: true) { _, frame in
                     action(frame)
                 }
             }
         }
+    }
+}
+
+private struct SafeAreaOriginKey: EnvironmentKey {
+    static let defaultValue: CGPoint = .zero
+}
+
+extension EnvironmentValues {
+    /// Where ContentView's safe area starts in the window: its top and
+    /// leading insets.
+    var safeAreaOrigin: CGPoint {
+        get { self[SafeAreaOriginKey.self] }
+        set { self[SafeAreaOriginKey.self] = newValue }
     }
 }
 
