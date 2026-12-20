@@ -402,6 +402,7 @@ final class GameModel {
                 missionResult = scene.bombDropped ? "The plane came down before the bomb"
                     : "The bomb never left the plane"
             }
+        }
         phase = .ended(outcome)
         demo?.flightEnded(outcome)
     }
