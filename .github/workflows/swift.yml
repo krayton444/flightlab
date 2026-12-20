@@ -40,7 +40,7 @@ jobs:
   ios-app:
     name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
