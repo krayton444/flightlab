@@ -61,6 +61,11 @@ These exist because the game fails at its purpose without them.
   Convert with `Feet` / `FeetText`, at the display only.
 - Part positions are in body frame from the airframe origin, **not from the CG**
   — the CG moves when the player slides ballast and the parts do not.
+- Plane art lives in `App/Assets.xcassets/Plane`, made from the artist's
+  part sprites by `tools/prepare_plane_art.py` (which also writes
+  `App/PlaneArtGeometry.swift`). `App/PlaneArt.swift` places each sprite from
+  the panels, so the drawing stays true to the physics; rerun the tool after
+  a redo of the art rather than editing the images or the geometry by hand.
 - `FlightCore` must not import SpriteKit, SwiftUI or UIKit. It stays testable
   on the command line.
 

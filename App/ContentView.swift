@@ -204,7 +204,7 @@ struct BalanceView: View {
     let ballast: Double
 
     /// Body x shown, tail to nose.
-    static let minX = -0.82, maxX = 0.38
+    static let minX = -0.86, maxX = 0.38
 
     var body: some View {
         // Canvas draws off the main actor, so it gets plain copies.
@@ -217,46 +217,12 @@ struct BalanceView: View {
             let unit = w / (maxX - minX)   // points per metre
             let airframe = Catalog.airframe(for: build, ballast: ballast)
             let ink = Color.white
-            let nose = build.body.noseX
-            let tailX = build.body.tailX
 
-            // Fuselage, wing and tail.
-            let back = tailX - 0.07
-            var hull = Path()
-            hull.addRoundedRect(in: CGRect(x: x(back), y: axisY - 0.02 * unit,
-                                           width: (nose - back) * unit, height: 0.04 * unit),
-                                cornerSize: CGSize(width: 0.02 * unit, height: 0.02 * unit))
-            context.fill(hull, with: .color(ink.opacity(0.85)))
-            if let wingPanel = airframe.panels.first(where: { $0.role == .wing }) {
-                let c = wingPanel.chord
-                let wing = Path(CGRect(x: x(wingPanel.x - 0.75 * c), y: axisY - 0.045 * unit,
-                                       width: c * unit, height: 0.02 * unit))
-                context.fill(wing, with: .color(ink))
-            }
-            if let tail = airframe.panels.first(where: { $0.role == .tail }) {
-                let c = tail.chord
-                let a = tail.x + c / 4, b = tail.x - 0.75 * c
-                var fin = Path()
-                fin.move(to: CGPoint(x: x(b + 0.02), y: axisY))
-                fin.addLine(to: CGPoint(x: x(b - 0.05), y: axisY - 0.14 * unit))
-                fin.addLine(to: CGPoint(x: x(a - 0.02), y: axisY - 0.14 * unit))
-                fin.addLine(to: CGPoint(x: x(a + 0.04), y: axisY))
-                fin.closeSubpath()
-                context.fill(fin, with: .color(ink.opacity(0.85)))
-            }
-            switch build.nose {
-            case .plain:
-                break
-            case .weight:
-                let cone = Path(ellipseIn: CGRect(x: x(nose) - 0.04 * unit, y: axisY - 0.03 * unit,
-                                                  width: 0.08 * unit, height: 0.06 * unit))
-                context.fill(cone, with: .color(Color(white: 0.3)))
-                context.stroke(cone, with: .color(.black), lineWidth: 1)
-            case .propeller:
-                let blade = Path(roundedRect: CGRect(x: x(nose) + 1, y: axisY - 0.11 * unit,
-                                                     width: 3, height: 0.22 * unit), cornerRadius: 1.5)
-                context.fill(blade, with: .color(ink))
-            }
+            // The plane itself, in the bare white art: the marks on it are
+            // what this picture is for.
+            PlaneArt.draw(PlaneArt.pieces(panels: airframe.panels, nose: build.nose),
+                          in: context, unit: unit, point: { CGPoint(x: x($0), y: axisY - $1 * unit) },
+                          body: nil, wing: nil)
 
             // The lead block.
             let lead = Ballast.weightX(forCentreOfGravity: ballast)

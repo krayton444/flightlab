@@ -222,7 +222,7 @@ struct PlanePicture: View {
         return Canvas { ctx, size in
             let airframe = Catalog.airframe(for: plane.build, ballast: Catalog.ballastSweetSpot)
             let body = plane.build.body
-            let back = body.tailX - 0.12
+            let back = body.tailX - 0.14
             let front = body.noseX + 0.06
             let unit = min(Double(size.width) / (front - back), Double(size.height) / 0.34)
             let midX = Double(size.width) / 2
@@ -230,84 +230,9 @@ struct PlanePicture: View {
             func p(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x: midX + (x - (front + back) / 2) * unit, y: axisY - y * unit)
             }
-            let outline = Color(white: 0.18)
-            let bodyColour = plane.bodyPaint.colour
-            let wingColour = plane.wingPaint.colour
-
-            // Fin and stabiliser.
-            if let tail = airframe.panels.first(where: { $0.role == .tail }) {
-                let lead = tail.x + 0.02, trail = tail.x - 0.125 * (tail.chord / 0.12)
-                var fin = Path()
-                fin.move(to: p(lead, 0.01))
-                fin.addLine(to: p(tail.x - 0.07, 0.16))
-                fin.addLine(to: p(trail, 0.16))
-                fin.addLine(to: p(trail, 0.01))
-                fin.closeSubpath()
-                ctx.fill(fin, with: .color(bodyColour))
-                ctx.stroke(fin, with: .color(outline), lineWidth: 1)
-                // From the leading edge, a quarter chord ahead of the
-                // panel's point, back over the whole chord.
-                let stab = Path(roundedRect: CGRect(x: p(tail.x - 0.75 * tail.chord, 0).x, y: p(0, 0.012).y,
-                                                    width: tail.chord * unit, height: 0.018 * unit),
-                                cornerRadius: 0.008 * unit)
-                ctx.fill(stab, with: .color(wingColour))
-                ctx.stroke(stab, with: .color(outline), lineWidth: 1)
-            }
-
-            // Fuselage.
-            let nose = body.noseX
-            let tailEnd = body.tailX - 0.1
-            var hull = Path()
-            hull.move(to: p(nose, -0.004))
-            hull.addQuadCurve(to: p(nose - 0.12, 0.048), control: p(nose - 0.005, 0.044))
-            hull.addLine(to: p(nose - 0.36, 0.040))
-            hull.addLine(to: p(nose - 0.55, 0.016))
-            hull.addLine(to: p(tailEnd, 0.013))
-            hull.addLine(to: p(tailEnd, -0.010))
-            hull.addLine(to: p(nose - 0.55, -0.013))
-            hull.addLine(to: p(nose - 0.36, -0.034))
-            hull.addLine(to: p(nose - 0.12, -0.042))
-            hull.addQuadCurve(to: p(nose, -0.004), control: p(nose - 0.01, -0.040))
-            hull.closeSubpath()
-            ctx.fill(hull, with: .color(bodyColour))
-            ctx.stroke(hull, with: .color(outline), lineWidth: 1)
-            let canopyCentre = p(nose - 0.15, 0.040)
-            let canopy = Path(ellipseIn: CGRect(x: canopyCentre.x - 0.075 * unit, y: canopyCentre.y - 0.0225 * unit,
-                                                width: 0.15 * unit, height: 0.045 * unit))
-            ctx.fill(canopy, with: .color(Color(red: 0.10, green: 0.16, blue: 0.28)))
-
-            // Wing, seen edge on: a thin section, thicker for a bigger wing,
-            // from its leading edge (a quarter chord ahead of the panel's
-            // point) back over the chord, as the flight scene draws it.
-            if let wing = airframe.panels.first(where: { $0.role == .wing }) {
-                let c = wing.chord
-                let section = Path(roundedRect: CGRect(x: p(wing.x - 0.75 * c, 0).x, y: p(0, 0.03).y,
-                                                       width: c * unit, height: 0.12 * c * unit),
-                                   cornerRadius: 0.06 * c * unit)
-                ctx.fill(section, with: .color(wingColour))
-                ctx.stroke(section, with: .color(outline), lineWidth: 1)
-            }
-
-            // Nose fitting.
-            switch plane.build.nose {
-            case .plain:
-                break
-            case .weight:
-                let centre = p(nose, 0)
-                let cone = Path(ellipseIn: CGRect(x: centre.x - 0.045 * unit, y: centre.y - 0.03 * unit,
-                                                  width: 0.08 * unit, height: 0.06 * unit))
-                ctx.fill(cone, with: .color(Color(white: 0.3)))
-                ctx.stroke(cone, with: .color(outline), lineWidth: 1)
-            case .propeller:
-                let hub = p(nose + 0.015, 0)
-                ctx.fill(Path(ellipseIn: CGRect(x: hub.x - 0.025 * unit, y: hub.y - 0.018 * unit,
-                                                width: 0.05 * unit, height: 0.036 * unit)),
-                         with: .color(Color(white: 0.85)))
-                ctx.fill(Path(roundedRect: CGRect(x: hub.x + 0.015 * unit, y: hub.y - 0.11 * unit,
-                                                  width: 0.014 * unit, height: 0.22 * unit),
-                              cornerRadius: 0.006 * unit),
-                         with: .color(Color(white: 0.22)))
-            }
+            PlaneArt.draw(PlaneArt.pieces(panels: airframe.panels, nose: plane.build.nose),
+                          in: ctx, unit: unit, point: p,
+                          body: plane.bodyPaint.colour, wing: plane.wingPaint.colour)
         }
         .accessibilityLabel("Picture of \(plane.name)")
     }
