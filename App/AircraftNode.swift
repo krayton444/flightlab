@@ -306,11 +306,8 @@ final class AircraftNode: SKNode {
         // tears out; the nose snaps off ahead of it.
         let front = bodySpan.front, back = bodySpan.back
         if front > back {
-            let depth = PlaneArt.bodyHeight * 1.05
-            let noseArt = PlaneArt.crashPiece("crash-nose", length: 1)
-            let noseLength = depth / noseArt.height
-            let panelArt = PlaneArt.crashPiece("crash-panel", length: 1)
-            let panelLength = depth / panelArt.height
+            let noseLength = PlaneArt.crashLength("crash-nose")
+            let panelLength = PlaneArt.crashLength("crash-panel")
             let panelX = front - noseLength - 0.5 * panelLength
             let middle = crash("crash-panel", length: panelLength, colour: bodyColour)
             parts.append(.init(node: middle.node, centreX: panelX - cgX, centreY: -cgY,
@@ -332,10 +329,10 @@ final class AircraftNode: SKNode {
                                kickX: -0.12, kickY: 0.30, spin: 8))
         }
         if let tail {
-            // The broken tail keeps a stub of boom ahead of the fin: about
-            // twice the stabiliser's chord, ending where the boom ended.
+            // The broken tail keeps a stub of boom ahead of the fin, ending
+            // where the boom ended.
             let p = tail.panel
-            let length = 2.1 * p.chord
+            let length = PlaneArt.crashLength("crash-tail") * p.chord / 0.12
             let piece = crash("crash-tail", length: length, colour: bodyColour)
             let cx = back + 0.5 * length
             let cy = 0.5 * piece.height - 0.02

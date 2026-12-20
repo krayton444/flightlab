@@ -254,8 +254,9 @@ struct BalanceView: View {
             let ink = Color.white
 
             // The plane itself, in the bare white art: the marks on it are
-            // what this picture is for.
-            PlaneArt.draw(PlaneArt.pieces(panels: airframe.panels, nose: build.nose),
+            // what this picture is for. The strip is short, so the fin is
+            // drawn at half height; it has no part in the balance.
+            PlaneArt.draw(PlaneArt.pieces(panels: airframe.panels, nose: build.nose, finScale: 0.5),
                           in: context, unit: unit, point: { CGPoint(x: x($0), y: axisY - $1 * unit) },
                           body: nil, wing: nil)
 

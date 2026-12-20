@@ -8,28 +8,30 @@ enum PlaneArtGeometry {
     struct Sprite: Sendable {
         var size: CGSize
         var opaque: CGRect
+        /// Metres per pixel at the scale the artist drew the parts.
+        var metresPerPixel: Double
         var leadingEdge: CGPoint = .zero
         var trailingEdge: CGPoint = .zero
         var root: CGPoint = .zero
     }
 
     static let sprites: [String: Sprite] = [
-        "fuselage-long": .init(size: CGSize(width: 969, height: 108), opaque: CGRect(x: 2, y: 2, width: 965, height: 104)),
-        "fuselage-short": .init(size: CGSize(width: 591, height: 109), opaque: CGRect(x: 2, y: 2, width: 587, height: 105)),
-        "wing-small": .init(size: CGSize(width: 164, height: 28), opaque: CGRect(x: 1, y: 1, width: 162, height: 26), leadingEdge: CGPoint(x: 162.50, y: 11.00), trailingEdge: CGPoint(x: 1.50, y: 4.50)),
-        "wing-medium": .init(size: CGSize(width: 218, height: 28), opaque: CGRect(x: 1, y: 1, width: 216, height: 26), leadingEdge: CGPoint(x: 216.50, y: 10.50), trailingEdge: CGPoint(x: 1.50, y: 4.50)),
-        "wing-large": .init(size: CGSize(width: 272, height: 27), opaque: CGRect(x: 0, y: 1, width: 271, height: 26), leadingEdge: CGPoint(x: 270.50, y: 9.50), trailingEdge: CGPoint(x: 0.50, y: 4.00)),
-        "tail-small-stab": .init(size: CGSize(width: 111, height: 18), opaque: CGRect(x: 1, y: 1, width: 109, height: 17), leadingEdge: CGPoint(x: 109.50, y: 10.00), trailingEdge: CGPoint(x: 1.50, y: 8.50)),
-        "tail-small-fin": .init(size: CGSize(width: 71, height: 73), opaque: CGRect(x: 1, y: 0, width: 70, height: 72), trailingEdge: CGPoint(x: 6.38, y: -8.17), root: CGPoint(x: 6.38, y: 1.53)),
-        "tail-large-stab": .init(size: CGSize(width: 128, height: 18), opaque: CGRect(x: 1, y: 1, width: 126, height: 17), leadingEdge: CGPoint(x: 126.50, y: 10.00), trailingEdge: CGPoint(x: 1.50, y: 8.50)),
-        "tail-large-fin": .init(size: CGSize(width: 83, height: 76), opaque: CGRect(x: 1, y: 0, width: 82, height: 75), trailingEdge: CGPoint(x: 1.06, y: -8.73), root: CGPoint(x: 1.06, y: 1.28)),
-        "propeller": .init(size: CGSize(width: 49, height: 238), opaque: CGRect(x: 2, y: 2, width: 45, height: 234)),
-        "propeller-spin": .init(size: CGSize(width: 57, height: 221), opaque: CGRect(x: 2, y: 2, width: 53, height: 218)),
-        "nose-weight": .init(size: CGSize(width: 61, height: 60), opaque: CGRect(x: 1, y: 1, width: 59, height: 58)),
-        "canopy-pilot": .init(size: CGSize(width: 146, height: 84), opaque: CGRect(x: 1, y: 1, width: 144, height: 82)),
-        "crash-nose": .init(size: CGSize(width: 269, height: 153), opaque: CGRect(x: 2, y: 2, width: 265, height: 149)),
-        "crash-panel": .init(size: CGSize(width: 367, height: 149), opaque: CGRect(x: 2, y: 2, width: 363, height: 145)),
-        "crash-wing": .init(size: CGSize(width: 218, height: 69), opaque: CGRect(x: 1, y: 1, width: 216, height: 67)),
-        "crash-tail": .init(size: CGSize(width: 183, height: 141), opaque: CGRect(x: 1, y: 1, width: 181, height: 139)),
+        "fuselage-long": .init(size: CGSize(width: 1004, height: 111), opaque: CGRect(x: 2, y: 2, width: 1000, height: 107), metresPerPixel: 0.0010000),
+        "fuselage-short": .init(size: CGSize(width: 704, height: 111), opaque: CGRect(x: 2, y: 2, width: 700, height: 107), metresPerPixel: 0.0010000),
+        "wing-small": .init(size: CGSize(width: 166, height: 38), opaque: CGRect(x: 2, y: 2, width: 162, height: 34), metresPerPixel: 0.0011084, leadingEdge: CGPoint(x: 163.50, y: 14.50), trailingEdge: CGPoint(x: 2.50, y: 6.00)),
+        "wing-medium": .init(size: CGSize(width: 220, height: 41), opaque: CGRect(x: 2, y: 2, width: 216, height: 37), metresPerPixel: 0.0011091, leadingEdge: CGPoint(x: 217.50, y: 16.00), trailingEdge: CGPoint(x: 2.50, y: 6.50)),
+        "wing-large": .init(size: CGSize(width: 274, height: 45), opaque: CGRect(x: 2, y: 2, width: 270, height: 41), metresPerPixel: 0.0011095, leadingEdge: CGPoint(x: 271.50, y: 17.00), trailingEdge: CGPoint(x: 2.50, y: 6.50)),
+        "tail-small-stab": .init(size: CGSize(width: 104, height: 27), opaque: CGRect(x: 2, y: 2, width: 100, height: 25), metresPerPixel: 0.0010000, leadingEdge: CGPoint(x: 101.50, y: 15.50), trailingEdge: CGPoint(x: 2.50, y: 12.50)),
+        "tail-small-fin": .init(size: CGSize(width: 63, height: 221), opaque: CGRect(x: 5, y: 0, width: 58, height: 219), metresPerPixel: 0.0010000, trailingEdge: CGPoint(x: 2.50, y: -11.50), root: CGPoint(x: 2.50, y: 3.00)),
+        "tail-large-stab": .init(size: CGSize(width: 131, height: 27), opaque: CGRect(x: 2, y: 2, width: 127, height: 25), metresPerPixel: 0.0010992, leadingEdge: CGPoint(x: 128.50, y: 15.00), trailingEdge: CGPoint(x: 2.50, y: 12.00)),
+        "tail-large-fin": .init(size: CGSize(width: 86, height: 250), opaque: CGRect(x: 2, y: 0, width: 84, height: 248), metresPerPixel: 0.0010930, trailingEdge: CGPoint(x: 2.29, y: -12.81), root: CGPoint(x: 2.29, y: 2.74)),
+        "propeller": .init(size: CGSize(width: 49, height: 236), opaque: CGRect(x: 2, y: 2, width: 45, height: 232), metresPerPixel: 0.0011224),
+        "propeller-spin": .init(size: CGSize(width: 57, height: 214), opaque: CGRect(x: 2, y: 1, width: 53, height: 211), metresPerPixel: 0.0012281),
+        "nose-weight": .init(size: CGSize(width: 61, height: 61), opaque: CGRect(x: 1, y: 1, width: 59, height: 59), metresPerPixel: 0.0015410),
+        "canopy-pilot": .init(size: CGSize(width: 146, height: 84), opaque: CGRect(x: 1, y: 1, width: 144, height: 82), metresPerPixel: 0.0023973),
+        "crash-nose": .init(size: CGSize(width: 184, height: 101), opaque: CGRect(x: 2, y: 2, width: 180, height: 97), metresPerPixel: 0.0010924),
+        "crash-panel": .init(size: CGSize(width: 256, height: 97), opaque: CGRect(x: 2, y: 2, width: 252, height: 93), metresPerPixel: 0.0010859),
+        "crash-wing": .init(size: CGSize(width: 187, height: 57), opaque: CGRect(x: 2, y: 2, width: 183, height: 53), metresPerPixel: 0.0010000),
+        "crash-tail": .init(size: CGSize(width: 157, height: 259), opaque: CGRect(x: 2, y: 2, width: 153, height: 255), metresPerPixel: 0.0010510),
     ]
 }

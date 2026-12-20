@@ -224,9 +224,10 @@ struct PlanePicture: View {
             let body = plane.build.body
             let back = body.tailX - 0.14
             let front = body.noseX + 0.06
-            let unit = min(Double(size.width) / (front - back), Double(size.height) / 0.34)
+            // Room above the axis for the fin, below it for the propeller.
+            let unit = min(Double(size.width) / (front - back), Double(size.height) / 0.44)
             let midX = Double(size.width) / 2
-            let axisY = Double(size.height) * 0.55
+            let axisY = Double(size.height) * 0.70
             func p(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x: midX + (x - (front + back) / 2) * unit, y: axisY - y * unit)
             }
