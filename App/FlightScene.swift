@@ -95,6 +95,18 @@ final class FlightScene: SKScene {
     /// The truck stops where it is once a bomb has rocked it.
     private var targetStopTime: Double?
     private let sootPuff = SootPuffNode()
+    /// Points at the target from the screen's edge while it's out of view.
+    private let targetPointer = TargetPointerNode()
+    /// How far the live camera has eased into the aiming view (0 to 1), and
+    /// the box it frames: the plane and the target, world points.
+    private var aimBlend: CGFloat = 0
+    private var aimFrame: CGRect = .zero
+    /// The aiming view starts when the target is this close ahead, metres.
+    static let aimRange = 90.0
+    /// How far back the aiming view may pull: far enough to see a 40 m
+    /// lead on an upright phone. The plane is small out there, but he's
+    /// aiming.
+    static let aimMaxZoom: CGFloat = 10
     private var cliffNode: SKNode?
     private var drawnCliffTop = 0.0
     /// Top of the cliff for this throw: a bomb-run stage may stand on a
@@ -253,6 +265,9 @@ final class FlightScene: SKScene {
         backdrop.apply(timeOfDay)
         screenNode.addChild(backdrop)
         hud.zPosition = 100
+        targetPointer.zPosition = 90
+        targetPointer.isHidden = true
+        screenNode.addChild(targetPointer)
         screenNode.addChild(hud)
 
         scenery.zPosition = -10
@@ -373,6 +388,8 @@ final class FlightScene: SKScene {
         guard !isRunning, !isReplaying else { return }
         self.mission = mission
         missionMarkers.configure(mission, stage: stage)
+        // A rebuilt course has new windsocks: point them for this throw.
+        missionMarkers.setWind(windX)
         for flag in starFlags { flag.isHidden = mission != .distance }
         aircraft.showBomb(mission == .drop)
         refreshCourse()
@@ -910,6 +927,8 @@ final class FlightScene: SKScene {
         planeLost = false
         targetStopTime = nil
         sootPuff.isHidden = true
+        targetPointer.isHidden = true
+        aimBlend = 0
         explosion.clear()
         bombTrail.path = nil
         releaseLine.path = nil
@@ -1274,6 +1293,13 @@ final class FlightScene: SKScene {
             }
             var target = targetLiveZoom(altitude: altitude)
             if showBoom { target = max(target, boomWidthZoom) }
+            // Lining up a drop: wide enough for the plane and the target.
+            let box = aimBox
+            aimBlend += ((box != nil ? 1 : 0) - aimBlend) * CGFloat(min(1, frameDT / 0.6))
+            if let box {
+                aimFrame = box
+                target = max(target, aimZoom(box))
+            }
             liveZoom += (target - liveZoom) * CGFloat(min(1, frameDT / Self.liveZoomLag))
             cameraNode.setScale(liveZoom)
         }
@@ -1296,6 +1322,7 @@ final class FlightScene: SKScene {
             updateScenery()
         }
         showStarFlags(reachedBy: shownState.x)
+        updateTargetPointer()
         showGhosts(planning: false)
         // The feet readout: hidden under the end card, which shows the
         // numbers, and in the replay where it would sit on the angle wedge.
@@ -1399,6 +1426,11 @@ final class FlightScene: SKScene {
 
     private func followCamera(target: CGPoint) {
         var position = cameraTarget(for: target, scale: cameraNode.xScale)
+        if aimBlend > 0.001 && !isReplaying {
+            let aim = aimPosition(aimFrame, scale: cameraNode.xScale)
+            position.x += (aim.x - position.x) * aimBlend
+            position.y += (aim.y - position.y) * aimBlend
+        }
         // A bigger shake when the bomb goes off. Live only.
         if bombExploded && !isReplaying && sinceBoom < Self.boomShakeTime {
             let fade = 1 - sinceBoom / Self.boomShakeTime
@@ -1418,6 +1450,71 @@ final class FlightScene: SKScene {
     }
     static let shakeTime = 0.5
     static let boomShakeTime = 0.8
+
+    // MARK: - Aiming view
+
+    /// While he lines up a drop: the plane and the target in one box, world
+    /// points, from the grass up to just above the plane. Nil when there's
+    /// nothing to aim at: not a bomb run, the bomb gone, or the target far
+    /// off or behind.
+    private var aimBox: CGRect? {
+        guard mission == .drop, isRunning, !isReplaying, bombDrop == nil, !bombExploded, !planeDown else {
+            return nil
+        }
+        let tx = targetX(at: simTime)
+        let ahead = tx - state.x
+        guard ahead > -stage.halfWidth, ahead < Self.aimRange else { return nil }
+        let minX = state.x - 4, maxX = tx + stage.halfWidth + 5
+        let top = max(state.y, stage.height) + 3
+        return CGRect(x: Units.points(minX), y: Units.points(-1),
+                      width: Units.points(maxX - minX), height: Units.points(top + 1))
+    }
+
+    /// Room on screen for the aiming view: inside the safe area, above the
+    /// Drop button.
+    private var aimBottomReserve: CGFloat { safeInsets.bottom + 150 }
+
+    private func aimZoom(_ box: CGRect) -> CGFloat {
+        let w = max(size.width - safeInsets.left - safeInsets.right - 40, 1)
+        let h = max(size.height - safeInsets.top - aimBottomReserve - 30, 1)
+        return min(Self.aimMaxZoom, max(1, box.width / w, box.height / h))
+    }
+
+    /// Where the camera sits to frame the box. When it doesn't all fit, the
+    /// plane stays in view: near the left edge, and below the top.
+    private func aimPosition(_ box: CGRect, scale: CGFloat) -> CGPoint {
+        let halfW = size.width / 2 * scale, halfH = size.height / 2 * scale
+        let planeX = Units.points(state.x)
+        let x = min(box.midX, planeX + halfW * 0.72)
+        // The grass just above the Drop button, unless that puts the plane
+        // off the top.
+        let groundUp = halfH - aimBottomReserve * scale
+        let planeTop = Units.points(state.y + 2)
+        let keepPlane = planeTop - halfH + (safeInsets.top + 30) * scale
+        return CGPoint(x: x, y: max(groundUp, keepPlane))
+    }
+
+    /// The pointer at the edge of the screen while the target is out of
+    /// view, with how far ahead it is.
+    private func updateTargetPointer() {
+        guard mission == .drop, isRunning, !isReplaying, !bombExploded, !planeDown else {
+            targetPointer.isHidden = true
+            return
+        }
+        let scale = cameraNode.xScale
+        let tx = targetX(at: simTime)
+        let world = CGPoint(x: Units.points(tx), y: Units.points(stage.height / 2))
+        let p = CGPoint(x: (world.x - cameraNode.position.x) / scale, y: (world.y - cameraNode.position.y) / scale)
+        let left = -size.width / 2 + safeInsets.left + 46, right = size.width / 2 - safeInsets.right - 46
+        let bottom = -size.height / 2 + aimBottomReserve + 10, top = size.height / 2 - safeInsets.top - 46
+        let inView = p.x > left - 30 && p.x < right + 30 && p.y > bottom - 30 && p.y < top + 30
+        targetPointer.isHidden = inView
+        guard !inView else { return }
+        let clamped = CGPoint(x: min(max(p.x, left), right), y: min(max(p.y, bottom), top))
+        targetPointer.position = clamped
+        targetPointer.point(angle: atan2(p.y - clamped.y, p.x - clamped.x),
+                            name: stage.targetName, feetAhead: Feet.fromMetres(tx - state.x))
+    }
 
     private func cameraTarget(for target: CGPoint, scale: CGFloat) -> CGPoint {
         // Plane a little left of centre so there's room to see where it's going;
