@@ -138,8 +138,9 @@ final class BombStagesTests: XCTestCase {
         XCTAssertEqual(truck.stars(impactX: truck.targetX(at: t), time: t), 3)
         // Where the truck started is long gone.
         XCTAssertEqual(truck.stars(impactX: truck.targetStartX, time: t), 0)
-        // A bomb falling straight onto the truck's roof goes off there.
-        let path = Bomb.fall(fromX: truck.targetX(at: t + 1), y: 20, velocityX: truck.targetSpeed, velocityY: 0)
+        // Let go right over the truck at its own speed, the bomb keeps pace
+        // with it and goes off on its roof.
+        let path = Bomb.fall(fromX: truck.targetX(at: t), y: 20, velocityX: truck.targetSpeed, velocityY: 0)
         let i = truck.impactIndex(path, releaseTime: t)
         XCTAssertEqual(path[i].y, BombStage.truckHeight, accuracy: 0.3)
     }
