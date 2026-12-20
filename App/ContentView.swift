@@ -94,7 +94,7 @@ struct ContentView: View {
     /// On a bomb run, the button that lets the bomb go.
     @ViewBuilder
     private var dropButton: some View {
-        if model.mission == .drop && !model.bombDropped {
+        if model.mission == .drop && !model.bombDropped && !model.flewIntoTarget {
             VStack {
                 Spacer()
                 BigButton(title: "Drop", systemImage: "flame.fill", colour: .red) {

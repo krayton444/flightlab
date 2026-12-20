@@ -425,6 +425,7 @@ final class FlightScene: SKScene {
     private func flewIntoTarget() {
         crashedIntoTarget = true
         planeLost = true
+        model?.bombRunOver()
         bombExploded = true
         sinceBoom = 0
         blastEffect = .wrecked
@@ -452,7 +453,7 @@ final class FlightScene: SKScene {
     /// there's nothing to drop.
     @discardableResult
     func dropBomb() -> Bool {
-        guard isRunning, mission == .drop, bombDrop == nil, !planeDown else { return false }
+        guard isRunning, mission == .drop, bombDrop == nil, !planeDown, !bombExploded else { return false }
         let loaded = simulator.airframe
         let rx = Bomb.x - loaded.centreOfGravityX, ry = Bomb.y - loaded.centreOfGravityY
         let c = cos(state.pitch), s = sin(state.pitch)

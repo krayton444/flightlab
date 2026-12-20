@@ -365,9 +365,14 @@ final class GameModel {
         showingBuilder = false
         flightCount += 1
         bombDropped = false
+        flewIntoTarget = false
         scene.launch(autopilot: autopilot)
         phase = .flying
     }
+
+    /// The plane flew into the target: there's nothing left to drop.
+    private(set) var flewIntoTarget = false
+    func bombRunOver() { flewIntoTarget = true }
 
     /// Lets the bomb go, on a bomb run.
     func dropBomb() {
