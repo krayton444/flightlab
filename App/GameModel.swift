@@ -80,6 +80,22 @@ final class GameModel {
             savePlane()
         }
     }
+    /// What the next throw is for: distance, the strip or the drop. Kept on
+    /// the device between launches.
+    var mission: Mission = .distance {
+        didSet {
+            guard mission != oldValue else { return }
+            scene.setMission(mission)
+            refreshGhosts()
+            if demo == nil { UserDefaults.standard.set(mission.rawValue, forKey: Self.missionKey) }
+        }
+    }
+    private static let missionKey = "FLMission"
+    /// The drop mission's package has been let go this flight.
+    private(set) var packageDropped = false
+    /// How the last mission went, in a few words for the end card.
+    private(set) var missionResult = ""
+
     /// The parts picker is open on the planning screen.
     var showingBuilder = false
     private static let planeKey = "FLPlane"
@@ -186,6 +202,10 @@ final class GameModel {
                let saved = try? JSONDecoder().decode(Plane.self, from: data) {
                 plane = saved
             }
+            if let raw = UserDefaults.standard.string(forKey: Self.missionKey),
+               let saved = Mission(rawValue: raw) {
+                mission = saved
+            }
             // The lead goes where he left it for that plane.
             if UserDefaults.standard.object(forKey: Self.ballastKey) != nil {
                 let saved = UserDefaults.standard.double(forKey: Self.ballastKey)
@@ -194,6 +214,7 @@ final class GameModel {
         }
         // Observers don't run in init: put the plane in the scene by hand.
         scene.setPlane(plane, ballast: ballast)
+        scene.setMission(mission)
         refreshBands()
         warmBands()
         restoreSoloGhost()
@@ -249,6 +270,11 @@ final class GameModel {
     }
 
     private func refreshGhosts() {
+        // The ghosts race for distance; a mission has its own mark.
+        guard mission == .distance else {
+            scene.setGhosts([])
+            return
+        }
         let solo = !match.isMultiplayer
         scene.setGhosts(match.ghosts.map { ghost in
             let colour = match.players[ghost.player].colour
@@ -290,8 +316,15 @@ final class GameModel {
         showingPlayers = false
         showingBuilder = false
         flightCount += 1
+        packageDropped = false
         scene.launch(autopilot: autopilot)
         phase = .flying
+    }
+
+    /// Lets the package go, on a drop mission.
+    func dropPackage() {
+        guard phase == .flying, scene.dropPackage() else { return }
+        packageDropped = true
     }
 
     func flightEnded(_ outcome: Outcome) {
@@ -299,6 +332,10 @@ final class GameModel {
         lastFlownPath = scene.flownPath()
         let distance = max(0, scene.state.x)
         lastDistance = distance
+        guard mission == .distance else {
+            missionEnded(outcome, distance: distance)
+            return
+        }
         // The one-player best is his alone: a group game doesn't touch it.
         if !match.isMultiplayer {
             lastWasBest = distance > (bestDistance ?? 0)
@@ -318,6 +355,36 @@ final class GameModel {
             }
         } else if newGhost, demo == nil, let data = try? JSONEncoder().encode(run) {
             UserDefaults.standard.set(data, forKey: Self.ghostKey)
+        }
+        phase = .ended(outcome)
+        demo?.flightEnded(outcome)
+    }
+
+    /// A mission's stars and result. Distance bests and ghosts are for the
+    /// distance game only, so a mission leaves them alone.
+    private func missionEnded(_ outcome: Outcome, distance: Double) {
+        lastWasBest = false
+        switch mission {
+        case .distance:
+            break
+        case .strip:
+            let gentle = outcome == .landed && scene.touchdownGentle
+            lastStars = LandingStrip.stars(touchdownX: distance, gentle: gentle)
+            let miss = LandingStrip.miss(touchdownX: distance)
+            let where_ = miss == 0 ? "on the strip"
+                : "\(FeetText.feet(abs(miss), step: 5)) \(miss < 0 ? "short of" : "past") the strip"
+            missionResult = gentle ? (miss == 0 ? "Landed on the strip!" : "Landed \(where_)")
+                                   : "Came down \(where_)"
+        case .drop:
+            if let x = scene.packageLandingX {
+                lastStars = DropTarget.stars(landingX: x)
+                let off = Feet.fromMetres(abs(x - DropTarget.x))
+                missionResult = off < 2 ? "Package right on the target!"
+                    : "Package \(FeetText.label(feet: Int(off.rounded()))) \(x < DropTarget.x ? "short of" : "past") the target"
+            } else {
+                lastStars = 0
+                missionResult = "The package never left the plane"
+            }
         }
         phase = .ended(outcome)
         demo?.flightEnded(outcome)

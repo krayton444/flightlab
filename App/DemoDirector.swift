@@ -338,6 +338,38 @@ final class DemoDirector {
                 },
                 Step(name: "done", isReady: wait(hold)) { _ in }
             ]
+        case "missions":
+            // The strip: the starting glider, nose-heavy, pushed down for
+            // six seconds and flared, lands near the far end (Python
+            // reference: 255 m, gentle). Then the drop: the best balance,
+            // hands off, let go at 136 m, which puts the package within a
+            // foot of the target (Python reference).
+            let past = { (x: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.state.x ?? 0) >= x } }
+            return [
+                Step(name: "strip mission", isReady: wait(1.5)) { d in
+                    d.model?.ballast = GameModel.startingBallast
+                    d.model?.mission = .strip
+                },
+                Step(name: "push down for the strip", isReady: wait(4)) {
+                    $0.model?.launch(autopilot: Autopilot([(1, 7, -0.35), (7, 60, 0.3)]))
+                },
+                Step(name: "strip end card", isReady: afterEnd(1.5)) { _ in },
+                Step(name: "drop mission", isReady: afterEnd(6)) { d in
+                    d.model?.plan()
+                    d.model?.ballast = Catalog.ballastSweetSpot
+                    d.model?.mission = .drop
+                },
+                Step(name: "throw with the package", isReady: wait(4)) {
+                    $0.model?.launch(autopilot: Autopilot([]))
+                },
+                Step(name: "let it go", isReady: past(136)) { $0.model?.dropPackage() },
+                Step(name: "package falling", isReady: wait(1.0)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "drop end card", isReady: afterEnd(1.5)) { _ in },
+                Step(name: "done", isReady: afterEnd(6)) { d in
+                    d.model?.plan()
+                    d.model?.mission = .distance
+                }
+            ]
         default:
             return [
                 Step(name: "launch stall", isReady: wait(1.5)) { $0.model?.launch(autopilot: stall) },

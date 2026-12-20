@@ -54,6 +54,14 @@ final class FlightScene: SKScene {
     private let smoke = SKEmitterNode()
     /// Counts up to the next stall streak.
     private var streakClock = 0.0
+    /// What this flight is for: distance, the strip or the drop.
+    private(set) var mission: Mission = .distance
+    private let missionMarkers = MissionMarkers()
+    /// The package once it is let go: when, and its fall to the ground.
+    private var packageDrop: (time: Double, path: [PathPoint])?
+    private let fallingPackage = PackageNode()
+    /// Whether the last touchdown was gentle enough to count as a landing.
+    private(set) var touchdownGentle = false
     /// Day most times; now and then a sunset, for something new to see.
     private(set) var timeOfDay: TimeOfDay = Int.random(in: 0..<3) == 0 ? .sunset : .day
     /// The glider's shadow on the ground, straight below it. Dark and wide
@@ -244,6 +252,13 @@ final class FlightScene: SKScene {
             starFlags.append(flag)
         }
 
+        missionMarkers.zPosition = 2
+        missionMarkers.configure(mission)
+        addChild(missionMarkers)
+        fallingPackage.zPosition = 9
+        fallingPackage.isHidden = true
+        addChild(fallingPackage)
+
         flightPath.zPosition = 6
         flightPath.isHidden = true
         addChild(flightPath)
@@ -281,6 +296,58 @@ final class FlightScene: SKScene {
             replayOverlay.zoom = replayZoom
             buildFlightPath()
         }
+    }
+
+    /// Sets the mission for the next throw: its markers on the course, and
+    /// the star flags only for distance.
+    func setMission(_ mission: Mission) {
+        guard !isRunning, !isReplaying else { return }
+        self.mission = mission
+        missionMarkers.configure(mission)
+        for flag in starFlags { flag.isHidden = mission != .distance }
+        aircraft.showPackage(mission == .drop)
+    }
+
+    /// Lets the package go, with the glider's own speed at that point
+    /// (its pitching included). The glider flies on lighter. Returns false
+    /// if there's nothing to drop.
+    @discardableResult
+    func dropPackage() -> Bool {
+        guard isRunning, mission == .drop, packageDrop == nil else { return false }
+        let loaded = simulator.airframe
+        let rx = Package.x - loaded.centreOfGravityX, ry = Package.y - loaded.centreOfGravityY
+        let c = cos(state.pitch), s = sin(state.pitch)
+        let wx = rx * c - ry * s, wy = rx * s + ry * c
+        let path = Package.fall(fromX: state.x + wx, y: state.y + wy,
+                                velocityX: state.velocityX - state.pitchRate * wy,
+                                velocityY: state.velocityY + state.pitchRate * wx)
+        packageDrop = (simTime, path)
+        var light = airframe
+        light.thrust = simulator.airframe.thrust
+        simulator.airframe = light
+        return true
+    }
+
+    var packageDropped: Bool { packageDrop != nil }
+    /// Where the package came down, metres along the ground, if it was let go.
+    var packageLandingX: Double? { packageDrop?.path.last?.x }
+
+    /// The package hung on the glider before the drop and falling after it,
+    /// at `time` seconds into the flight (live or replay).
+    private func showPackage(at time: Double) {
+        guard mission == .drop else { return }
+        guard let drop = packageDrop, time >= drop.time else {
+            aircraft.showPackage(true)
+            fallingPackage.isHidden = true
+            return
+        }
+        aircraft.showPackage(false)
+        fallingPackage.isHidden = false
+        let i = min(drop.path.count - 1, Int(((time - drop.time) * 120).rounded()))
+        let p = drop.path[i]
+        fallingPackage.position = Units.point(x: p.x, y: p.y + 0.04)
+        // It tips slowly as it falls, and lies flat once down.
+        fallingPackage.zRotation = i == drop.path.count - 1 ? 0 : CGFloat(-0.6 * (time - drop.time))
     }
 
     /// Switches between day and sunset: sky, sun, hills and haze.
@@ -474,6 +541,7 @@ final class FlightScene: SKScene {
         aircraft.zRotation = oldAircraft.zRotation
         oldAircraft.parent?.addChild(aircraft)
         oldAircraft.removeFromParent()
+        aircraft.showPackage(mission == .drop)
         let oldOverlay = replayOverlay
         replayOverlay = ReplayOverlayNode(airframe: airframe)
         replayOverlay.zPosition = oldOverlay.zPosition
@@ -527,7 +595,9 @@ final class FlightScene: SKScene {
     /// light up.
     private func showStarFlags(reachedBy distance: Double?) {
         let scale = cameraNode.xScale
+        missionMarkers.update(scale: scale)
         for (i, flag) in starFlags.enumerated() {
+            flag.isHidden = mission != .distance
             flag.setScale(scale)
             flag.reached = distance.map { $0 >= StarFlags.metres[i] } ?? false
         }
@@ -588,6 +658,12 @@ final class FlightScene: SKScene {
         trail.path = nil
         children.filter { $0.name == "stallStreak" }.forEach { $0.removeFromParent() }
         smoke.resetSimulation()
+        // A drop mission starts with the package on: real weight.
+        packageDrop = nil
+        touchdownGentle = false
+        fallingPackage.isHidden = true
+        simulator.airframe = mission == .drop ? Package.carried(by: airframe) : airframe
+        aircraft.showPackage(mission == .drop)
         aircraft.clearCrash()
         debris.clear()
         brokeUp = false
@@ -774,6 +850,7 @@ final class FlightScene: SKScene {
         if pitch > .pi { pitch -= 2 * .pi }
         if pitch < -.pi { pitch += 2 * .pi }
         let gentle = Touchdown.isGentle(sinkRate: sink, pitch: pitch, speed: state.speed)
+        touchdownGentle = gentle
         if gentle {
             aircraft.runLandingDust()
         } else {
@@ -830,6 +907,7 @@ final class FlightScene: SKScene {
         updateStallStreaks(diagnostics: shownDiagnostics, state: shownState)
         updateSmoke()
         let shownTime = replayed?.time ?? simTime
+        showPackage(at: shownTime)
         aircraft.spinPropeller(running: (isRunning || isReplaying) && shownTime < Catalog.motorSeconds,
                                time: shownTime)
 
