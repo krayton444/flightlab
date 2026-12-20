@@ -249,13 +249,16 @@ struct BalanceView: View {
         let build = build, ballast = ballast
         return Canvas { context, size in
             let w = Double(size.width), h = Double(size.height)
-            // The axis sits low: the canopy and fin need the room above it,
-            // and below it only the lead block and the fulcrum.
-            let axisY = max(h * 0.42, h - 22)
+            // Metres the drawing reaches above and below the axis, with a
+            // little slack: the large tail's half-height fin on top (0.144),
+            // the propeller's lower blade underneath (0.110).
+            let above = 0.15, below = 0.115
+            // The height is shared in that proportion, so neither end is
+            // cut off.
+            let axisY = h * above / (above + below)
             // Points per metre: the plane's length across the strip, unless
-            // the strip is too short for its canopy and fin, then less, so
-            // nothing is cut off at the top. Centred either way.
-            let unit = min(w / (maxX - minX), axisY / 0.16)
+            // the strip is too short for it, then less. Centred either way.
+            let unit = min(w / (maxX - minX), h / (above + below))
             func x(_ body: Double) -> Double { w / 2 + (body - 0.5 * (minX + maxX)) * unit }
             let airframe = Catalog.airframe(for: build, ballast: ballast)
             let ink = Color.white
