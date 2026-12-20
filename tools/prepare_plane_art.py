@@ -159,8 +159,9 @@ def main(parts):
             entries.append(swift_entry(f"{name}-stab", stab, leadingEdge=le, trailingEdge=te))
             # `root`: the bottom of the fin, straight above the stabiliser's
             # trailing edge. `trailingEdge`: that trailing edge itself.
-            entries.append(swift_entry(f"{name}-fin", fin, root=(te_in_fin[0] * kf, 3 * kf),
-                                       trailingEdge=(te_in_fin[0] * kf, te_in_fin[1] * kf)))
+            entries.append(swift_entry(f"{name}-fin", fin,
+                                       trailingEdge=(te_in_fin[0] * kf, te_in_fin[1] * kf),
+                                       root=(te_in_fin[0] * kf, 3 * kf)))
             continue
         im, _ = resize(im, DENSITY * metres / (box(im)[2] - box(im)[0]))
         write(name, im)
