@@ -1088,7 +1088,8 @@ final class FlightScene: SKScene {
                 // Pull back from the close-up on the glider to see the bomb's
                 // whole fall, and the bang.
                 let pull = Self.smoothstep((clock - drop.time) / 0.6)
-                cameraNode.setScale(zoom + (bombReplayZoom - zoom) * pull)
+                let far = showBoom ? max(bombReplayZoom, boomWidthZoom) : bombReplayZoom
+                cameraNode.setScale(zoom + (far - zoom) * pull)
             } else {
                 let pull = Self.smoothstep(showDebris ? debrisTime / 0.5 : 0)
                 cameraNode.setScale(zoom + (zoom * Self.debrisReplayPullBack - zoom) * pull)
@@ -1107,7 +1108,8 @@ final class FlightScene: SKScene {
             } else {
                 altitude = shownState.y
             }
-            let target = targetLiveZoom(altitude: altitude)
+            var target = targetLiveZoom(altitude: altitude)
+            if showBoom { target = max(target, boomWidthZoom) }
             liveZoom += (target - liveZoom) * CGFloat(min(1, frameDT / Self.liveZoomLag))
             cameraNode.setScale(liveZoom)
         }
@@ -1210,6 +1212,18 @@ final class FlightScene: SKScene {
         guard shedReaction != .none else { return fire }
         let shedX = Units.points(DropTarget.x)
         return CGPoint(x: (fire.x + shedX) / 2, y: max(fire.y, Units.points(2)))
+    }
+
+    /// Far enough out that the whole bang fits across the screen, and the
+    /// shed with it when it's part of the show: on an upright phone this is
+    /// what decides the zoom.
+    private var boomWidthZoom: CGFloat {
+        var span = 9.0
+        if shedReaction != .none {
+            span += abs(explosion.groundX - DropTarget.x) + 2 * DropTarget.shedHalfWidth
+        }
+        let usable = max(size.width - safeInsets.left - safeInsets.right, 1)
+        return min(Self.maxLiveZoom, Units.points(span) / usable)
     }
 
     /// The replay's view of the bomb's fall: far enough out to see where it

@@ -85,7 +85,7 @@ final class ExplosionNode: SKNode {
 
         for i in 0..<8 {
             let ball = SKShapeNode(circleOfRadius: Units.points(1))
-            ball.strokeColor = .clear
+            ball.lineWidth = 4
             ball.zPosition = 4
             addChild(ball)
             let angle = Double(i) / 8 * .pi
@@ -142,13 +142,10 @@ final class ExplosionNode: SKNode {
         return 1 - (1 - t) * (1 - t)
     }
 
-    /// Fire colour by age: white-yellow, orange, then dark red.
-    private static func fire(_ age: Double) -> SKColor {
-        let t = min(1, max(0, age / 0.7))
-        let r = 1.0 - 0.35 * t
-        let g = 0.92 - 0.72 * t
-        let b = 0.45 - 0.40 * t
-        return SKColor(red: r, green: max(g, 0.12), blue: max(b, 0.05), alpha: 1)
+    /// Fire colour by age: white-yellow, bright orange, then deep red.
+    private static func fire(_ age: Double, hot: Bool) -> SKColor {
+        let t = min(1, max(0, age / (hot ? 1.2 : 0.8)))
+        return SKColor(red: 1.0, green: 0.96 - 0.68 * t, blue: 0.40 - 0.36 * t, alpha: 1)
     }
 
     /// Shows the explosion `time` seconds after the bang.
@@ -171,7 +168,9 @@ final class ExplosionNode: SKNode {
             ball.node.setScale(CGFloat(Units.points(ball.radius * grow) / Units.points(1)))
             ball.node.position = Units.point(x: ball.dx * (0.4 + 0.6 * Self.ease(age / 0.3)),
                                              y: height + ball.dy + 0.9 * age)
-            ball.node.fillColor = Self.fire(age)
+            let hot = ball.radius >= 1.5
+            ball.node.fillColor = Self.fire(age, hot: hot)
+            ball.node.strokeColor = SKColor(red: 0.85, green: 0.30, blue: 0.05, alpha: hot ? 0 : 1)
             ball.node.alpha = CGFloat(age < 0.45 ? 1 : max(0, 1 - (age - 0.45) / 0.5))
         }
 
