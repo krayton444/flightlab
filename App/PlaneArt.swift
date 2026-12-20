@@ -49,6 +49,10 @@ enum PlaneArt {
         return s.opaque.height * s.metresPerPixel
     }
 
+    static let canopyWidth = 0.16
+    static let propellerHeight = 0.22
+    static let noseWeightDiameter = 0.065
+
     static func sprite(_ name: String) -> PlaneArtGeometry.Sprite {
         PlaneArtGeometry.sprites[name]!
     }
