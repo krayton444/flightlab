@@ -152,6 +152,20 @@ final class AircraftNode: SKNode {
 
     var hasPropeller: Bool { propeller != nil }
 
+    /// The package hung under the wing on a drop mission.
+    private var carriedPackage: PackageNode?
+
+    func showPackage(_ carried: Bool) {
+        if carried && carriedPackage == nil {
+            let box = PackageNode()
+            box.position = local(Package.x, Package.y)
+            box.zPosition = 2.8
+            addChild(box)
+            carriedPackage = box
+        }
+        carriedPackage?.isHidden = !carried
+    }
+
     /// Where the motor's smoke comes out: under the nose, behind the
     /// propeller, in this node's points.
     var exhaustPoint: CGPoint { local(bodySpan.front - 0.10, -0.045) }

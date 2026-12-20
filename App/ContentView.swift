@@ -44,9 +44,28 @@ struct ContentView: View {
             .frame(width: isCompact ? 300 : 360)
     }
 
-    /// What the stars are for, by the flags on the course.
+    /// What the stars are for this throw. A tap picks the mission: the
+    /// flags for distance, the landing strip, or the package drop.
     private var flagsHint: some View {
-        Label("Fly past the flags for stars", systemImage: "star.fill")
+        Menu {
+            ForEach(Mission.allCases, id: \.self) { mission in
+                Button {
+                    model.mission = mission
+                } label: {
+                    if mission == model.mission {
+                        Label(mission.title, systemImage: "checkmark")
+                    } else {
+                        Text(mission.title)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "star.fill")
+                Text(model.mission.hint)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: isCompact ? 13 : 15, weight: .heavy))
+            }
             .font(.system(size: isCompact ? 17 : 21, weight: .bold, design: .rounded))
             .foregroundStyle(.black.opacity(0.8))
             .lineLimit(1)
@@ -54,7 +73,23 @@ struct ContentView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .background(Color(uiColor: StarFlagNode.gold).opacity(0.9), in: Capsule())
-            .allowsHitTesting(false)
+        }
+        .accessibilityLabel("Mission: \(model.mission.title)")
+    }
+
+    /// On a drop mission, the button that lets the package go.
+    @ViewBuilder
+    private var dropButton: some View {
+        if model.mission == .drop && !model.packageDropped {
+            VStack {
+                Spacer()
+                BigButton(title: "Drop", systemImage: "shippingbox.fill", colour: .red) {
+                    model.dropPackage()
+                }
+                .padding(.bottom, isCompact ? 20 : 40)
+            }
+            .transition(.opacity)
+        }
     }
 
     private var throwButton: some View {
@@ -119,7 +154,7 @@ struct ContentView: View {
             .animation(.easeOut(duration: 0.2), value: model.showingPlayers)
             .animation(.easeOut(duration: 0.2), value: model.showingBuilder)
         case .flying:
-            EmptyView()
+            dropButton
         case .ended(let outcome):
             EndCard(model: model, outcome: outcome)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -395,13 +430,21 @@ private struct EndCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-            if showsPicture {
-                FlagsPicture(flown: model.lastFlownPath, distance: model.lastDistance)
+            if model.mission == .distance {
+                if showsPicture {
+                    FlagsPicture(flown: model.lastFlownPath, distance: model.lastDistance)
+                        .frame(maxWidth: compact ? 320 : 440)
+                        .frame(height: compact ? 74 : 104)
+                }
+                FlightNumbers(model: model)
                     .frame(maxWidth: compact ? 320 : 440)
-                    .frame(height: compact ? 74 : 104)
+            } else {
+                Text(model.missionResult)
+                    .font(.system(size: compact ? 20 : 26, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(uiColor: StarFlagNode.gold))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: compact ? 320 : 440)
             }
-            FlightNumbers(model: model)
-                .frame(maxWidth: compact ? 320 : 440)
             StarRow(stars: model.lastStars, size: compact ? 30 : 38)
             if model.match.isMultiplayer {
                 Standings(model: model)
