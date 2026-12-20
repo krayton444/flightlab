@@ -53,6 +53,10 @@ final class DebrisNode: SKNode {
     }
 
     private var pieces: [(node: SKNode, poses: [Pose])] = []
+    /// Each time a piece hits the grass hard: when, where, and how hard.
+    private var hits: [(time: Double, x: Double, speed: Double)] = []
+    /// The last time shown, so a hit puffs dust once as time passes it.
+    private var shownTime = 0.0
     /// The piece the camera follows: the body, which carries the most.
     private var focusIndex = 0
 
@@ -83,17 +87,21 @@ final class DebrisNode: SKNode {
                 spin: impact.pitchRate + part.spin * severity * 0.5,
                 halfLength: part.halfLength,
                 halfHeight: part.halfHeight)
-            let poses = Self.trajectory(from: start)
+            let (poses, pieceHits) = Self.trajectory(from: start)
+            hits += pieceHits
             addChild(part.node)
             pieces.append((node: part.node, poses: poses))
         }
         focusIndex = 0
+        shownTime = 0
         show(at: 0)
     }
 
     func clear() {
         removeAllChildren()
         pieces.removeAll()
+        hits.removeAll()
+        shownTime = 0
     }
 
     /// Puts every piece where it is `time` seconds after the impact.
@@ -102,6 +110,32 @@ final class DebrisNode: SKNode {
             let pose = Self.pose(piece.poses, at: time)
             piece.node.position = Units.point(x: pose.x, y: pose.y)
             piece.node.zRotation = CGFloat(pose.angle)
+        }
+        // Dust where a piece lands, as time runs forward past the hit
+        // (live, or the replay playing or scrubbed forward).
+        if time > shownTime {
+            for hit in hits where hit.time > shownTime && hit.time <= time {
+                puffDust(x: hit.x, speed: hit.speed)
+            }
+        }
+        shownTime = time
+    }
+
+    private func puffDust(x: Double, speed: Double) {
+        let size = min(1.6, 0.6 + speed / 4)
+        for i in 0..<3 {
+            let puff = SKShapeNode(circleOfRadius: Units.points(0.04 * size))
+            puff.fillColor = SKColor(red: 0.62, green: 0.52, blue: 0.38, alpha: 0.7)
+            puff.strokeColor = .clear
+            puff.position = Units.point(x: x + 0.05 * Double(i - 1), y: 0.02)
+            puff.zPosition = 1
+            addChild(puff)
+            let drift = CGVector(dx: Units.points(0.12 * Double(i - 1)), dy: Units.points(0.10 + 0.04 * Double(i)))
+            puff.run(.sequence([
+                .group([.move(by: drift, duration: 0.7), .scale(to: 2.4, duration: 0.7),
+                        .fadeOut(withDuration: 0.7)]),
+                .removeFromParent()
+            ]))
         }
     }
 
@@ -132,7 +166,7 @@ final class DebrisNode: SKNode {
     /// Gravity, a soft bounce off the grass, sliding friction, and a pull
     /// towards lying flat once a piece is on the ground. Simple, but every
     /// piece comes to rest inside `duration`.
-    private static func trajectory(from start: Body) -> [Pose] {
+    private static func trajectory(from start: Body) -> ([Pose], [(time: Double, x: Double, speed: Double)]) {
         let g = 9.81
         let friction = 9.0          // m/s², sliding on grass
         let restitution = 0.3
@@ -140,7 +174,8 @@ final class DebrisNode: SKNode {
         var poses: [Pose] = [Pose(x: b.x, y: max(b.y, b.reachBelow), angle: b.angle)]
         let steps = Int(duration / step)
         poses.reserveCapacity(steps + 1)
-        for _ in 0..<steps {
+        var hits: [(time: Double, x: Double, speed: Double)] = []
+        for n in 0..<steps {
             b.vy -= g * step
             b.x += b.vx * step
             b.y += b.vy * step
@@ -149,6 +184,7 @@ final class DebrisNode: SKNode {
             if b.y < reach {
                 b.y = reach
                 if b.vy < 0 {
+                    if b.vy < -1.2 { hits.append((Double(n + 1) * step, b.x, -b.vy)) }
                     b.vy = -b.vy * restitution
                     if b.vy < 0.5 { b.vy = 0 }
                     b.spin *= 0.5
@@ -160,6 +196,6 @@ final class DebrisNode: SKNode {
             }
             poses.append(Pose(x: b.x, y: b.y, angle: b.angle))
         }
-        return poses
+        return (poses, hits)
     }
 }

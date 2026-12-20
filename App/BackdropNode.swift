@@ -1,11 +1,25 @@
 import SpriteKit
 import UIKit
 
-/// The far distance, drawn in screen space behind the world: a sun, two
-/// ranges of hills on the horizon and a few big slow clouds. They move much
-/// more slowly than the ground as the camera follows the glider, so they
-/// read as far away. Decoration only; nothing here is to scale, so heights
-/// are still read against the trees, the house and the posts.
+/// Day, or a sunset with an orange sky, a low sun and purple hills.
+enum TimeOfDay: Sendable {
+    case day, sunset
+
+    /// The haze the far hills fade into: the colour of the sky at the horizon.
+    var haze: UIColor {
+        switch self {
+        case .day: return UIColor(red: 0.84, green: 0.91, blue: 0.97, alpha: 1)
+        case .sunset: return UIColor(red: 1.00, green: 0.74, blue: 0.52, alpha: 1)
+        }
+    }
+}
+
+/// The far distance, drawn in screen space behind the world: a sun, three
+/// ranges of hills on the horizon and a few big slow clouds. Each range moves
+/// more slowly than the one in front of it, and the further ones fade into
+/// the haze, so they read as far away. Decoration only; nothing here is to
+/// scale, so heights are still read against the trees, the house and the
+/// posts.
 @MainActor
 final class BackdropNode: SKNode {
     /// One stretch of hills, drawn once and laid end to end.
@@ -20,15 +34,46 @@ final class BackdropNode: SKNode {
     private var ranges: [Range] = []
     private let sun = SKNode()
     private var clouds: [(node: SKNode, baseX: CGFloat, heightFraction: CGFloat, parallax: CGFloat)] = []
-    private var drawnFor: CGSize = .zero
+    /// Haze over the far ranges, thickest at the horizon.
+    private let haze = SKSpriteNode()
+    private(set) var timeOfDay: TimeOfDay = .day
 
     override init() {
         super.init()
-        let far = makeRange(width: 900, height: 120, seed: 3, parallax: 0.015,
-                            colour: UIColor(red: 0.62, green: 0.74, blue: 0.80, alpha: 1), z: 0)
+        build()
+    }
+
+    /// Redraws the hills, sun and clouds for a time of day.
+    func apply(_ time: TimeOfDay) {
+        guard time != timeOfDay else { return }
+        timeOfDay = time
+        removeAllChildren()
+        sun.removeAllChildren()
+        ranges.removeAll()
+        clouds.removeAll()
+        build()
+    }
+
+    private func build() {
+        let sunset = timeOfDay == .sunset
+        let hazeColour = timeOfDay.haze
+        // Further ranges are paler, more of the haze's colour, and slower.
+        let far = makeRange(width: 900, height: 125, seed: 3, parallax: 0.012,
+                            colour: (sunset ? UIColor(red: 0.50, green: 0.36, blue: 0.56, alpha: 1)
+                                            : UIColor(red: 0.56, green: 0.70, blue: 0.80, alpha: 1))
+                                .mixed(with: hazeColour, amount: 0.35), z: 0)
+        let middle = makeRange(width: 780, height: 100, seed: 7, parallax: 0.024,
+                               colour: (sunset ? UIColor(red: 0.42, green: 0.32, blue: 0.46, alpha: 1)
+                                               : UIColor(red: 0.50, green: 0.66, blue: 0.62, alpha: 1))
+                                   .mixed(with: hazeColour, amount: 0.18), z: 1)
         let near = makeRange(width: 700, height: 80, seed: 11, parallax: 0.04,
-                             colour: UIColor(red: 0.50, green: 0.68, blue: 0.48, alpha: 1), z: 1)
-        ranges = [far, near]
+                             colour: sunset ? UIColor(red: 0.36, green: 0.40, blue: 0.30, alpha: 1)
+                                            : UIColor(red: 0.50, green: 0.68, blue: 0.48, alpha: 1), z: 2)
+        ranges = [far, middle, near]
+        haze.texture = SKTexture(image: Self.hazeImage(colour: hazeColour))
+        haze.anchorPoint = CGPoint(x: 0.5, y: 0)
+        haze.zPosition = 1.5
+        addChild(haze)
         buildSun()
         buildClouds()
     }
@@ -52,9 +97,14 @@ final class BackdropNode: SKNode {
                 tile.yScale = shrink
             }
         }
+        haze.size = CGSize(width: size.width + 4, height: 130 * shrink)
+        haze.position = CGPoint(x: 0, y: groundY - 2)
         // Left of the pitch gauge and below the distance readout, so it
         // never sits behind either.
-        sun.position = CGPoint(x: size.width * 0.14, y: size.height * 0.24)
+        // At sunset it sits low, half behind the far hills.
+        sun.position = timeOfDay == .sunset
+            ? CGPoint(x: size.width * 0.18, y: groundY + 70)
+            : CGPoint(x: size.width * 0.14, y: size.height * 0.24)
         for cloud in clouds {
             let span = size.width + 400
             var x = (cloud.baseX - cameraX * cloud.parallax).truncatingRemainder(dividingBy: span)
@@ -122,14 +172,18 @@ final class BackdropNode: SKNode {
     }
 
     private func buildSun() {
+        let sunset = timeOfDay == .sunset
+        let glowColour = sunset ? SKColor(red: 1, green: 0.62, blue: 0.30, alpha: 1)
+                                : SKColor(red: 1, green: 0.95, blue: 0.75, alpha: 1)
         for (radius, alpha) in [(70.0, 0.10), (48.0, 0.18), (32.0, 0.35)] {
-            let glow = SKShapeNode(circleOfRadius: radius)
-            glow.fillColor = SKColor(red: 1, green: 0.95, blue: 0.75, alpha: alpha)
+            let glow = SKShapeNode(circleOfRadius: radius * (sunset ? 1.3 : 1))
+            glow.fillColor = glowColour.withAlphaComponent(alpha)
             glow.strokeColor = .clear
             sun.addChild(glow)
         }
-        let disc = SKShapeNode(circleOfRadius: 22)
-        disc.fillColor = SKColor(red: 1, green: 0.96, blue: 0.80, alpha: 1)
+        let disc = SKShapeNode(circleOfRadius: sunset ? 30 : 22)
+        disc.fillColor = sunset ? SKColor(red: 1, green: 0.55, blue: 0.28, alpha: 1)
+                                : SKColor(red: 1, green: 0.96, blue: 0.80, alpha: 1)
         disc.strokeColor = .clear
         sun.addChild(disc)
         sun.zPosition = -1
@@ -152,13 +206,29 @@ final class BackdropNode: SKNode {
                 let puff = SKShapeNode(ellipseOf: CGSize(width: spec.w * p.r * 2, height: spec.w * p.r * 1.3))
                 puff.position = CGPoint(x: spec.w * p.dx, y: spec.w * p.dy)
                 // Faint, so the meters drawn over them stay easy to read.
-                puff.fillColor = SKColor(white: 1, alpha: 0.30)
+                puff.fillColor = timeOfDay == .sunset ? SKColor(red: 1, green: 0.80, blue: 0.76, alpha: 0.35)
+                                                      : SKColor(white: 1, alpha: 0.30)
                 puff.strokeColor = .clear
                 cloud.addChild(puff)
             }
             cloud.zPosition = 0.5
             addChild(cloud)
             clouds.append((node: cloud, baseX: spec.x, heightFraction: spec.h, parallax: spec.parallax))
+        }
+    }
+
+    /// A strip of the haze colour, solid at the bottom and clear at the top.
+    private static func hazeImage(colour: UIColor) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 64), format: format)
+        return renderer.image { ctx in
+            let colors = [colour.withAlphaComponent(0).cgColor,
+                          colour.withAlphaComponent(0.30).cgColor,
+                          colour.withAlphaComponent(0.55).cgColor] as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
+                                      locations: [0, 0.6, 1])!
+            ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 64), options: [])
         }
     }
 }
