@@ -247,9 +247,12 @@ struct BalanceView: View {
         let build = build, ballast = ballast
         return Canvas { context, size in
             let w = Double(size.width), h = Double(size.height)
-            func x(_ body: Double) -> Double { (body - minX) / (maxX - minX) * w }
             let axisY = h * 0.42
-            let unit = w / (maxX - minX)   // points per metre
+            // Points per metre: the plane's length across the strip, unless
+            // the strip is too short for its canopy and fin, then less, so
+            // nothing is cut off at the top. Centred either way.
+            let unit = min(w / (maxX - minX), axisY / 0.16)
+            func x(_ body: Double) -> Double { w / 2 + (body - 0.5 * (minX + maxX)) * unit }
             let airframe = Catalog.airframe(for: build, ballast: ballast)
             let ink = Color.white
 

@@ -31,8 +31,10 @@ SHEET = 1000           # pixels per metre the artist drew at (the long
 MARGIN = 2             # transparent pixels kept round each part
 ALPHA = 40             # alpha at or above which a pixel counts as the part
 
-# Metres each part is drawn across (its width, unless noted), so the
-# downscale lands near DENSITY. Matches PlaneArt.swift's sizing.
+# Roughly the metres each part spans on screen (its width, unless noted):
+# only a target for the downscale, so it lands near DENSITY. The game sizes
+# the parts itself, in PlaneArt.swift: wings and stabilisers to their
+# chords, the hull to its span, everything else from metresPerPixel.
 DRAWN_WIDTH = {
     "fuselage-long": 1.14, "fuselage-short": 0.87,
     "wing-small": 0.18, "wing-medium": 0.24, "wing-large": 0.30,

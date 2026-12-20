@@ -281,8 +281,9 @@ final class AircraftNode: SKNode {
         let cgY = airframe.centreOfGravityY
         var parts: [DebrisNode.Part] = []
 
-        func crash(_ name: String, length: Double, colour: SKColor) -> (node: SKNode, height: Double) {
-            let art = PlaneArt.crashPiece(name, length: length)
+        func crash(_ name: String, length: Double, stretch: Double = 1,
+                   colour: SKColor) -> (node: SKNode, height: Double) {
+            let art = PlaneArt.crashPiece(name, length: length, stretch: stretch)
             let node = SKSpriteNode(texture: Self.texture(name),
                                     size: CGSize(width: Units.points(art.size.width),
                                                  height: Units.points(art.size.height)))
@@ -303,18 +304,24 @@ final class AircraftNode: SKNode {
         }
 
         // Body first: the camera follows it. The middle of the fuselage
-        // tears out; the nose snaps off ahead of it.
+        // tears out; the nose snaps off ahead of it. Between them and the
+        // tail's stub of boom they cover the whole hull, stretched
+        // lengthways as far as the hull itself is.
         let front = bodySpan.front, back = bodySpan.back
+        let smallTailChord = Catalog.panel(for: .tailSmall, at: 0)?.chord ?? 0.12
+        let tailLength = tail.map { PlaneArt.crashLength("crash-tail") * $0.panel.chord / smallTailChord } ?? 0
         if front > back {
-            let noseLength = PlaneArt.crashLength("crash-nose")
-            let panelLength = PlaneArt.crashLength("crash-panel")
+            let drawn = PlaneArt.crashLength("crash-nose") + PlaneArt.crashLength("crash-panel")
+            let stretch = max(1, (front - back - 0.8 * tailLength) / drawn)
+            let noseLength = PlaneArt.crashLength("crash-nose") * stretch
+            let panelLength = PlaneArt.crashLength("crash-panel") * stretch
             let panelX = front - noseLength - 0.5 * panelLength
-            let middle = crash("crash-panel", length: panelLength, colour: bodyColour)
+            let middle = crash("crash-panel", length: panelLength, stretch: stretch, colour: bodyColour)
             parts.append(.init(node: middle.node, centreX: panelX - cgX, centreY: -cgY,
                                halfLength: 0.5 * panelLength, halfHeight: 0.5 * middle.height,
                                kickX: 0, kickY: 0.10, spin: -4))
             let noseX = front - 0.5 * noseLength
-            let nosePiece = crash("crash-nose", length: noseLength, colour: bodyColour)
+            let nosePiece = crash("crash-nose", length: noseLength, stretch: stretch, colour: bodyColour)
             parts.append(.init(node: nosePiece.node, centreX: noseX - cgX, centreY: -cgY,
                                halfLength: 0.5 * noseLength, halfHeight: 0.5 * nosePiece.height,
                                kickX: 0.18, kickY: 0.25, spin: 6))
@@ -328,11 +335,10 @@ final class AircraftNode: SKNode {
                                halfLength: 0.5 * p.chord, halfHeight: 0.02,
                                kickX: -0.12, kickY: 0.30, spin: 8))
         }
-        if let tail {
+        if tail != nil {
             // The broken tail keeps a stub of boom ahead of the fin, ending
-            // where the boom ended.
-            let p = tail.panel
-            let length = PlaneArt.crashLength("crash-tail") * p.chord / 0.12
+            // where the boom ended; sized with the tail it came from.
+            let length = tailLength
             let piece = crash("crash-tail", length: length, colour: bodyColour)
             let cx = back + 0.5 * length
             let cy = 0.5 * piece.height - 0.02
@@ -344,7 +350,7 @@ final class AircraftNode: SKNode {
         // The canopy pops off, and the nose weight or propeller flies on.
         if let canopy = canopyNode {
             let x = front - 0.2 * (front - back)
-            let y = 0.5 * PlaneArt.bodyHeight + 0.03
+            let y = 0.5 * PlaneArt.bodyHeight(panels: airframe.panels) + 0.03
             parts.append(.init(node: copy(canopy, centreX: x, centreY: y),
                                centreX: x - cgX, centreY: y - cgY,
                                halfLength: 0.5 * PlaneArt.canopyWidth, halfHeight: 0.045,
