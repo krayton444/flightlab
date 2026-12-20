@@ -10,6 +10,8 @@ final class GameModel {
     enum Outcome: Equatable {
         case landed
         case crashed
+        /// A bomb run ends when the bomb goes off.
+        case exploded
     }
 
     enum Phase: Equatable {
@@ -91,10 +93,13 @@ final class GameModel {
         }
     }
     private static let missionKey = "FLMission"
-    /// The drop mission's package has been let go this flight.
-    private(set) var packageDropped = false
+    /// The bomb run's bomb has been let go this flight.
+    private(set) var bombDropped = false
     /// How the last mission went, in a few words for the end card.
     private(set) var missionResult = ""
+    /// A second line under it, when there's something worth seeing: on a
+    /// bomb run, how far the bomb carried on forward as it fell.
+    private(set) var missionDetail = ""
 
     /// The parts picker is open on the planning screen.
     var showingBuilder = false
@@ -316,15 +321,15 @@ final class GameModel {
         showingPlayers = false
         showingBuilder = false
         flightCount += 1
-        packageDropped = false
+        bombDropped = false
         scene.launch(autopilot: autopilot)
         phase = .flying
     }
 
-    /// Lets the package go, on a drop mission.
-    func dropPackage() {
-        guard phase == .flying, scene.dropPackage() else { return }
-        packageDropped = true
+    /// Lets the bomb go, on a bomb run.
+    func dropBomb() {
+        guard phase == .flying, scene.dropBomb() else { return }
+        bombDropped = true
     }
 
     func flightEnded(_ outcome: Outcome) {
@@ -364,6 +369,7 @@ final class GameModel {
     /// distance game only, so a mission leaves them alone.
     private func missionEnded(_ outcome: Outcome, distance: Double) {
         lastWasBest = false
+        missionDetail = ""
         switch mission {
         case .distance:
             break
@@ -376,14 +382,25 @@ final class GameModel {
             missionResult = gentle ? (miss == 0 ? "Landed on the strip!" : "Landed \(where_)")
                                    : "Came down \(where_)"
         case .drop:
-            if let x = scene.packageLandingX {
+            if outcome == .exploded, let hit = scene.bombImpact {
+                let x = hit.x
                 lastStars = DropTarget.stars(landingX: x)
                 let off = Feet.fromMetres(abs(x - DropTarget.x))
-                missionResult = off < 2 ? "Package right on the target!"
-                    : "Package \(FeetText.label(feet: Int(off.rounded()))) \(x < DropTarget.x ? "short of" : "past") the target"
+                let miss = "\(FeetText.label(feet: Int(off.rounded()))) \(x < DropTarget.x ? "short" : "past")"
+                switch DropTarget.reaction(stars: lastStars) {
+                case .flattened: missionResult = "Direct hit! The shed is flattened"
+                case .roofOff: missionResult = "Blew the roof off! \(miss)"
+                case .rocked: missionResult = "Rocked the shed! \(miss)"
+                case .none: missionResult = "Missed the shed: \(miss)"
+                }
+                if let release = scene.bombReleaseX {
+                    let ahead = Feet.fromMetres(x - release)
+                    missionDetail = "It kept going \(FeetText.label(feet: Int((ahead / 5).rounded() * 5))) forward as it fell"
+                }
             } else {
                 lastStars = 0
-                missionResult = "The package never left the plane"
+                missionResult = scene.bombDropped ? "The plane came down before the bomb"
+                    : "The bomb never left the plane"
             }
         }
         phase = .ended(outcome)

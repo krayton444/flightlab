@@ -341,10 +341,20 @@ final class DemoDirector {
         case "missions":
             // The strip: the starting glider, nose-heavy, pushed down for
             // six seconds and flared, lands near the far end (Python
-            // reference: 255 m, gentle). Then the drop: the best balance,
-            // hands off, let go at 136 m, which puts the package within a
-            // foot of the target (Python reference).
+            // reference: 255 m, gentle). Then two bomb runs at the best
+            // balance, hands off. Let go at 137 m the bomb lands about 19 ft
+            // past the shed and blows its roof off; at 131 m it lands on it
+            // (Python reference). Then the direct hit's replay.
             let past = { (x: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.state.x ?? 0) >= x } }
+            let boom = { (t: Double) in { (d: DemoDirector) -> Bool in
+                guard let scene = d.model?.scene, scene.bombExploded else { return false }
+                return scene.sinceBoom >= t
+            } }
+            let log = { (d: DemoDirector) -> Void in
+                guard let m = d.model, let hit = m.scene.bombImpact, let from = m.scene.bombReleaseX else { return }
+                NSLog("FLDemo bomb let go at %.1f m, went off at %.1f m (%.1f m up), %d stars: %@",
+                      from, hit.x, hit.y, m.lastStars, m.missionResult as NSString)
+            }
             return [
                 Step(name: "strip mission", isReady: wait(1.5)) { d in
                     d.model?.ballast = GameModel.startingBallast
@@ -354,18 +364,38 @@ final class DemoDirector {
                     $0.model?.launch(autopilot: Autopilot([(1, 7, -0.35), (7, 60, 0.3)]))
                 },
                 Step(name: "strip end card", isReady: afterEnd(1.5)) { _ in },
-                Step(name: "drop mission", isReady: afterEnd(6)) { d in
+                Step(name: "bomb run", isReady: afterEnd(6)) { d in
                     d.model?.plan()
                     d.model?.ballast = Catalog.ballastSweetSpot
                     d.model?.mission = .drop
                 },
-                Step(name: "throw with the package", isReady: wait(4)) {
+                Step(name: "throw with the bomb", isReady: wait(4)) {
                     $0.model?.launch(autopilot: Autopilot([]))
                 },
-                Step(name: "let it go", isReady: past(136)) { $0.model?.dropPackage() },
-                Step(name: "package falling", isReady: wait(1.0)) { d in d.model?.scene.demoHold = 6 },
-                Step(name: "drop end card", isReady: afterEnd(1.5)) { _ in },
-                Step(name: "done", isReady: afterEnd(6)) { d in
+                Step(name: "let go late", isReady: past(137)) { $0.model?.dropBomb() },
+                Step(name: "bomb falling", isReady: wait(0.8)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "bang near the shed", isReady: boom(0.6)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "near miss end card", isReady: afterEnd(1.5)) { d in log(d) },
+                Step(name: "bomb run again", isReady: afterEnd(6)) { $0.model?.plan() },
+                Step(name: "throw again", isReady: wait(3)) {
+                    $0.model?.launch(autopilot: Autopilot([]))
+                },
+                Step(name: "let go early", isReady: past(131)) { $0.model?.dropBomb() },
+                Step(name: "direct hit", isReady: boom(0.3)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "shed flattened", isReady: boom(1.0)) { d in d.model?.scene.demoHold = 6 },
+                Step(name: "direct hit end card", isReady: afterEnd(1.5)) { d in log(d) },
+                Step(name: "replay the bomb falling", isReady: afterEnd(5)) { d in
+                    guard let m = d.model else { return }
+                    m.openReplay()
+                    m.isReplayPlaying = false
+                    m.replayTime = max(0, m.scene.recordingDuration - 0.6)
+                },
+                Step(name: "replay the bang", isReady: wait(8)) { d in
+                    guard let m = d.model else { return }
+                    m.replayTime = m.scene.recordingDuration + 0.5
+                },
+                Step(name: "done", isReady: wait(8)) { d in
+                    d.model?.closeReplay()
                     d.model?.plan()
                     d.model?.mission = .distance
                 }

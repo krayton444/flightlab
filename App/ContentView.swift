@@ -45,7 +45,7 @@ struct ContentView: View {
     }
 
     /// What the stars are for this throw. A tap picks the mission: the
-    /// flags for distance, the landing strip, or the package drop.
+    /// flags for distance, the landing strip, or the bomb run.
     private var flagsHint: some View {
         Menu {
             ForEach(Mission.allCases, id: \.self) { mission in
@@ -77,14 +77,14 @@ struct ContentView: View {
         .accessibilityLabel("Mission: \(model.mission.title)")
     }
 
-    /// On a drop mission, the button that lets the package go.
+    /// On a bomb run, the button that lets the bomb go.
     @ViewBuilder
     private var dropButton: some View {
-        if model.mission == .drop && !model.packageDropped {
+        if model.mission == .drop && !model.bombDropped {
             VStack {
                 Spacer()
-                BigButton(title: "Drop", systemImage: "shippingbox.fill", colour: .red) {
-                    model.dropPackage()
+                BigButton(title: "Drop", systemImage: "flame.fill", colour: .red) {
+                    model.dropBomb()
                 }
                 .padding(.bottom, isCompact ? 20 : 40)
             }
@@ -435,7 +435,7 @@ private struct EndCard: View {
                 .font(.system(size: compact ? 15 : 18, weight: .bold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.85))
                 .lineLimit(1)
-            Text(outcome == .landed ? "Landed" : "Crashed")
+            Text(Self.title(outcome))
                 .font(.system(size: compact ? 34 : 44, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -455,6 +455,13 @@ private struct EndCard: View {
                     .foregroundStyle(Color(uiColor: StarFlagNode.gold))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: compact ? 320 : 440)
+                if !model.missionDetail.isEmpty {
+                    Text(model.missionDetail)
+                        .font(.system(size: compact ? 15 : 18, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: compact ? 320 : 440)
+                }
             }
             StarRow(stars: model.lastStars, size: compact ? 30 : 38)
             if model.match.isMultiplayer {
@@ -474,6 +481,14 @@ private struct EndCard: View {
         .padding(.horizontal, 16)
         .reportFrame { model.scene.endCardFrame = $0 }
         .onDisappear { model.scene.endCardFrame = nil }
+    }
+
+    private static func title(_ outcome: GameModel.Outcome) -> String {
+        switch outcome {
+        case .landed: return "Landed"
+        case .crashed: return "Crashed"
+        case .exploded: return "Boom!"
+        }
     }
 
     @ViewBuilder

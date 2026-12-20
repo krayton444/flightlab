@@ -152,18 +152,26 @@ final class AircraftNode: SKNode {
 
     var hasPropeller: Bool { propeller != nil }
 
-    /// The package hung under the wing on a drop mission.
-    private var carriedPackage: PackageNode?
+    /// The bomb hung under the wing on a bomb run, on a short pylon.
+    private var carriedBomb: SKNode?
 
-    func showPackage(_ carried: Bool) {
-        if carried && carriedPackage == nil {
-            let box = PackageNode()
-            box.position = local(Package.x, Package.y)
-            box.zPosition = 2.8
-            addChild(box)
-            carriedPackage = box
+    func showBomb(_ carried: Bool) {
+        if carried && carriedBomb == nil {
+            let rack = SKNode()
+            let pylon = SKShapeNode(rectOf: CGSize(width: Units.points(0.05), height: Units.points(0.05)))
+            pylon.position = local(Bomb.x, Bomb.y + Bomb.diameter / 2 + 0.02)
+            pylon.fillColor = SKColor(white: 0.3, alpha: 1)
+            pylon.strokeColor = AircraftNode.outline
+            pylon.lineWidth = 1
+            rack.addChild(pylon)
+            let bomb = BombNode()
+            bomb.position = local(Bomb.x, Bomb.y)
+            rack.addChild(bomb)
+            rack.zPosition = 2.8
+            addChild(rack)
+            carriedBomb = rack
         }
-        carriedPackage?.isHidden = !carried
+        carriedBomb?.isHidden = !carried
     }
 
     /// Where the motor's smoke comes out: under the nose, behind the

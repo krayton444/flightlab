@@ -3,21 +3,22 @@ import FlightCore
 
 /// Something to do with a flight besides going far. Each asks something
 /// different of the plane, so the parts he picks matter in a new way: the
-/// strip wants a plane that comes down steeply, the drop wants one steady
-/// enough to aim.
+/// strip wants a plane that comes down steeply, the bomb run wants one
+/// steady enough to aim.
 public enum Mission: String, Codable, CaseIterable, Sendable {
     /// Fly past the flags for stars: the original game.
     case distance
     /// Land gently on a short strip, well before a long glide would end.
     case strip
-    /// Carry a package and drop it on a target.
+    /// Carry a bomb and drop it on a target. The raw value is still "drop",
+    /// so a device that saved the old package mission keeps its choice.
     case drop
 
     public var title: String {
         switch self {
         case .distance: return "Fly far"
         case .strip: return "Land on the strip"
-        case .drop: return "Drop the package"
+        case .drop: return "Bomb run"
         }
     }
 
@@ -26,7 +27,7 @@ public enum Mission: String, Codable, CaseIterable, Sendable {
         switch self {
         case .distance: return "Fly past the flags for stars"
         case .strip: return "Land gently on the strip"
-        case .drop: return "Drop the package on the target"
+        case .drop: return "Drop the bomb on the target"
         }
     }
 }
@@ -75,55 +76,116 @@ public enum DropTarget {
         let off = Feet.fromMetres(abs(x - Self.x))
         return ringFeet.filter { off <= $0 }.count
     }
+
+    /// The old shed standing on the target, metres: half its width and the
+    /// height of its walls and roof ridge. It sits inside the three-star ring.
+    public static let shedHalfWidth = 2.0
+    public static let shedWallHeight = 2.8
+    public static let shedRidgeHeight = 4.0
+
+    /// Whether a point is inside the shed: its walls, or under its roof.
+    public static func insideShed(x px: Double, y py: Double) -> Bool {
+        let dx = abs(px - x)
+        guard dx <= shedHalfWidth, py >= 0 else { return false }
+        let roofTop = shedRidgeHeight - (shedRidgeHeight - shedWallHeight) * dx / shedHalfWidth
+        return py <= roofTop
+    }
+
+    /// What the shed does when the bomb goes off, by how many stars it earned.
+    public enum Reaction: Int, Sendable {
+        /// Too far off to touch it.
+        case none
+        /// It rocks on its footings and gets scorched.
+        case rocked
+        /// The roof is blown off and the near wall knocked down.
+        case roofOff
+        /// Flattened: the walls go flying and it ends as a smoking pile.
+        case flattened
+    }
+
+    public static func reaction(stars: Int) -> Reaction {
+        switch stars {
+        case 3...: return .flattened
+        case 2: return .roofOff
+        case 1: return .rocked
+        default: return .none
+        }
+    }
 }
 
-/// The package: a small box hung under the wing. It is real weight, so the
-/// glider flies faster carrying it, and lighter once it is gone; and once
-/// dropped it falls like any box, with the glider's speed to start with and
-/// air drag slowing it.
-public enum Package {
-    public static let mass = 0.20          // kg
+/// The bomb: a finned practice bomb hung under the wing, a third of the
+/// starting glider's weight. It is real weight, so the glider flies faster
+/// and steadier carrying it, and a good deal lighter once it is gone. Let go,
+/// it falls like any bomb: with the glider's speed to start with, and so
+/// little drag that it keeps nearly all of it. That is the lesson: it lands
+/// well ahead of where he let it go, so he has to let go early.
+public enum Bomb {
+    public static let mass = 0.50          // kg
     /// Where it hangs, body frame, metres from the airframe origin: under
     /// the wing, close to the best balance point, so it adds weight more
     /// than it shifts the balance.
     public static let x = -0.05
-    public static let y = -0.07
-    /// Drag coefficient times frontal area of a 10 cm box, m².
-    public static let dragArea = 1.05 * 0.01
+    public static let y = -0.08
+    /// Body length and diameter, metres, for the drawing.
+    public static let length = 0.24
+    public static let diameter = 0.06
+    /// Drag coefficient times frontal area: a streamlined finned body,
+    /// Cd about 0.15 on a 6 cm circle, m².
+    public static let dragArea = 0.15 * Double.pi * 0.03 * 0.03
+    /// Time between points of `fall`, seconds; the same as the flight's step.
+    public static let step = 1.0 / 120.0
 
-    /// The airframe with the package on.
+    /// The airframe with the bomb on.
     public static func carried(by airframe: Airframe) -> Airframe {
         var a = airframe
         let total = a.mass + mass
         let cgX = (a.mass * a.centreOfGravityX + mass * x) / total
         let cgY = (a.mass * a.centreOfGravityY + mass * y) / total
-        // Parallel axis: the old CG and the package, each about the new CG.
+        // Parallel axis: the old CG and the bomb, each about the new CG.
         let dOld = (a.centreOfGravityX - cgX) * (a.centreOfGravityX - cgX)
             + (a.centreOfGravityY - cgY) * (a.centreOfGravityY - cgY)
-        let dBox = (x - cgX) * (x - cgX) + (y - cgY) * (y - cgY)
-        a.pitchInertia += a.mass * dOld + mass * dBox
+        let dBomb = (x - cgX) * (x - cgX) + (y - cgY) * (y - cgY)
+        a.pitchInertia += a.mass * dOld + mass * dBomb
         a.mass = total
         a.centreOfGravityX = cgX
         a.centreOfGravityY = cgY
         return a
     }
 
-    /// The package's fall from release until it reaches the ground, one
-    /// point every `step` seconds, world metres. Gravity and quadratic drag;
-    /// RK4 isn't needed for a box that doesn't fly.
+    /// The bomb's fall from release until it reaches the ground, one point
+    /// every `step` seconds, world metres. Gravity and quadratic drag; RK4
+    /// isn't needed for something that doesn't fly. The last point is on
+    /// the ground, where the falling line crosses it.
     public static func fall(fromX x0: Double, y y0: Double, velocityX vx0: Double, velocityY vy0: Double,
-                            step: Double = 1.0 / 120.0) -> [PathPoint] {
+                            step: Double = step) -> [PathPoint] {
         var x = x0, y = y0, vx = vx0, vy = vy0
         var points = [PathPoint(x: x, y: max(y, 0))]
         let k = 0.5 * Physics.airDensity * dragArea / mass
         while y > 0 && points.count < 6000 {
             let speed = (vx * vx + vy * vy).squareRoot()
+            let lastX = x, lastY = y
             vx += -k * speed * vx * step
             vy += (-Physics.gravity - k * speed * vy) * step
             x += vx * step
             y += vy * step
+            if y <= 0 {
+                // Back up to where the line meets the ground.
+                let f = lastY / (lastY - y)
+                x = lastX + (x - lastX) * f
+            }
             points.append(PathPoint(x: x, y: max(y, 0)))
         }
         return points
+    }
+
+    /// Where on its fall the bomb hits something: the first point inside
+    /// the shed, or the ground at the end.
+    public static func impactIndex(_ path: [PathPoint]) -> Int {
+        path.firstIndex { DropTarget.insideShed(x: $0.x, y: $0.y) } ?? max(path.count - 1, 0)
+    }
+
+    /// How long a fall takes, seconds, from its points.
+    public static func fallTime(_ path: [PathPoint], step: Double = step) -> Double {
+        Double(max(path.count - 1, 0)) * step
     }
 }

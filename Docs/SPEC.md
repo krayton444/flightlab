@@ -140,6 +140,31 @@ turn it is.
   turns.
 - Ghosts are hidden in the replay, which is for his own flight.
 
+## Missions
+
+Behind the gold goal button: fly far (the star flags), land on the strip
+(700 to 850 ft) and the bomb run.
+
+The bomb run (Dec 20, asked for by the owner because the boys like
+explosions):
+
+- A 0.5 kg finned bomb hangs under the wing, a third of the starting
+  glider's weight. It is real weight in the model: the glider flies faster
+  and steadier with it, and lighter once it is gone.
+- A Drop button lets it go. It keeps the glider's speed and has little drag,
+  so it lands well ahead of where it was let go (about 70 ft from 20 m up).
+  An orange line follows it down and a dotted line drops straight down from
+  where he let go, so the gap is on screen. The end card says how far it
+  carried on forward. That gap is the lesson: let go early.
+- The camera follows the bomb down. It goes off where it hits the grass or
+  the old shed standing on the target, and the run ends there: a cartoon
+  explosion, a shake, and the end card ("Boom!") a moment later.
+- Stars come from the target's rings, as before (10, 25 and 60 ft). The
+  shed shows them: one star rocks and scorches it, two blow the roof and a
+  wall off, three flatten it into a burning pile.
+- The replay follows the glider until the drop, then the bomb, then plays
+  the explosion.
+
 ## Explicitly out of scope
 
 - 3D. Decided against; see `CLAUDE.md`.
