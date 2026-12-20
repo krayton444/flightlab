@@ -165,6 +165,42 @@ explosions):
 - The replay follows the glider until the drop, then the bomb, then plays
   the explosion.
 
+### Bomb-run stages (Dec 20)
+
+The boys liked the bomb run best, so it became the main game: a ladder of
+stages, each adding one new thing to learn, and a new player starts there.
+Fly far and the strip landing stay as free play in the goal menu.
+
+1. **Drop early.** The usual cliff, a bigger shed with wider rings (15, 35
+   and 75 ft). The lesson the bomb run already taught: let go early.
+2. **High cliff.** A 50 m (165 ft) cliff, the usual shed. A longer fall
+   carries the bomb farther, so he lets go much earlier (hands off, about
+   100 ft ahead instead of 70). The end card says how high he let go. On
+   the high cliff the live camera may pull back to 7x (4x elsewhere) so the
+   target stays in view from up there.
+3. **Wind.** The high cliff with a 4 m/s (9 mph) head- or tailwind, picked
+   fresh for each throw. Windsocks on the cliff and short of the target show
+   which, and a badge at the top while flying. The wind moves the air in the
+   model (`Simulator.windX`), so the plane flies the same through the air and
+   crosses the ground faster or slower: a slow-flying plane (a big wing, a
+   tail-heavy balance) is pushed around more. The end card says how far the
+   wind moved the bomb against still air.
+4. **Moving truck.** The high cliff, and a truck driving away down the road
+   at 4 m/s. Stars come from rings round wherever the truck was when the
+   bomb went off; it drives about 30 ft while the bomb falls. One star
+   bounces and scorches it, two blow its box off, three flip it.
+
+Stars on a stage open the next; best stars per stage are kept on the
+device. Two rules the owner asked for:
+
+- **Flying into the target doesn't count.** The plane (and its bomb, if
+  still on) blows up where it hits, the target only rocks, and the end card
+  says so: no stars.
+- **The blast can reach the plane.** Let go low and the plane is still right
+  above the bomb when it goes off. Within 6 m (20 ft) the blast rattles it,
+  in a puff of soot, and costs a star; within 3 m it wrecks it and earns
+  nothing. Hands off from stage 1 he lets go about 18 m up, well clear.
+
 ## Explicitly out of scope
 
 - 3D. Decided against; see `CLAUDE.md`.

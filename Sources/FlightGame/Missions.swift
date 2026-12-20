@@ -156,15 +156,20 @@ public enum Bomb {
     /// every `step` seconds, world metres. Gravity and quadratic drag; RK4
     /// isn't needed for something that doesn't fly. The last point is on
     /// the ground, where the falling line crosses it.
+    /// `windX` is the wind along the ground, m/s, as in `Simulator`: the
+    /// drag is against the air, so a wind nudges the bomb too, though it is
+    /// too heavy and sleek for much of that. Most of what a wind does to a
+    /// drop it has already done to the plane's speed over the ground.
     public static func fall(fromX x0: Double, y y0: Double, velocityX vx0: Double, velocityY vy0: Double,
-                            step: Double = step) -> [PathPoint] {
+                            windX: Double = 0, step: Double = step) -> [PathPoint] {
         var x = x0, y = y0, vx = vx0, vy = vy0
         var points = [PathPoint(x: x, y: max(y, 0))]
         let k = 0.5 * Physics.airDensity * dragArea / mass
         while y > 0 && points.count < 6000 {
-            let speed = (vx * vx + vy * vy).squareRoot()
+            let airVx = vx - windX
+            let speed = (airVx * airVx + vy * vy).squareRoot()
             let lastX = x, lastY = y
-            vx += -k * speed * vx * step
+            vx += -k * speed * airVx * step
             vy += (-Physics.gravity - k * speed * vy) * step
             x += vx * step
             y += vy * step

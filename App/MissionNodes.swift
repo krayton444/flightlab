@@ -17,13 +17,22 @@ final class MissionMarkers: SKNode {
     /// The target's pole, only on the zoomed-out course: up close the shed
     /// marks the spot.
     private var targetPole: SKNode?
+    /// The bomb-run stage the target is built for.
+    private(set) var stage = BombStage.number(1)
+    /// Stage 4's truck, which drives off down the road.
+    private(set) var truck: TruckNode?
+    /// Windsocks on the cliff top and short of the target, on a windy stage.
+    private var windsocks: [WindsockNode] = []
 
-    func configure(_ mission: Mission) {
-        guard mission != self.mission || children.isEmpty else { return }
+    func configure(_ mission: Mission, stage: BombStage) {
+        guard mission != self.mission || stage != self.stage || children.isEmpty else { return }
         self.mission = mission
+        self.stage = stage
         removeAllChildren()
         shed = nil
+        truck = nil
         targetPole = nil
+        windsocks.removeAll()
         screenSized.removeAll()
         flat.removeAll()
         switch mission {
@@ -74,12 +83,25 @@ final class MissionMarkers: SKNode {
     }
 
     private func buildTarget() {
-        let centre = Units.points(DropTarget.x)
+        if stage.hasWind {
+            for (x, y) in [(-2.5, stage.cliffHeight), (stage.targetStartX - 25, 0)] {
+                let sock = WindsockNode()
+                sock.position = Units.point(x: x, y: y)
+                addChild(sock)
+                screenSized.append(sock)
+                windsocks.append(sock)
+            }
+        }
+        if stage.isTruck {
+            buildTruck()
+            return
+        }
+        let centre = Units.points(stage.targetStartX)
         let colours = [SKColor(white: 1, alpha: 0.95), SKColor(red: 0.90, green: 0.18, blue: 0.14, alpha: 0.95),
                        SKColor(white: 1, alpha: 0.95)]
         // Outermost first, so the smaller rings sit on top.
         let rings = SKNode()
-        for (i, feet) in DropTarget.ringFeet.enumerated().reversed() {
+        for (i, feet) in stage.ringFeet.enumerated().reversed() {
             let r = Units.points(Feet.toMetres(feet))
             let ring = SKShapeNode(ellipseOf: CGSize(width: 2 * r, height: 8))
             ring.fillColor = colours[i]
@@ -103,9 +125,36 @@ final class MissionMarkers: SKNode {
         targetPole = pole
         let shed = ShedNode()
         shed.position = CGPoint(x: centre, y: 0)
+        shed.setScale(CGFloat(stage.shedScale))
         shed.zPosition = 3
         addChild(shed)
         self.shed = shed
+    }
+
+    /// The truck, with a pole that rides along with it for the zoomed-out view.
+    private func buildTruck() {
+        let truck = TruckNode()
+        truck.zPosition = 3
+        addChild(truck)
+        self.truck = truck
+        let pole = Self.pole(colour: SKColor(red: 0.90, green: 0.18, blue: 0.14, alpha: 1))
+        addChild(pole)
+        screenSized.append(pole)
+        targetPole = pole
+        placeTarget(x: stage.targetStartX)
+    }
+
+    /// Moves the truck (and its pole) to `x` metres along the road.
+    func placeTarget(x: Double) {
+        guard let truck else { return }
+        let point = Units.point(x: x, y: 0)
+        truck.position = point
+        targetPole?.position = point
+    }
+
+    /// Points the windsocks for this throw's wind.
+    func setWind(_ windX: Double) {
+        for sock in windsocks { sock.setWind(windX, full: stage.windSpeed) }
     }
 
     /// A white pole with a coloured pennant, 46 points tall.

@@ -100,6 +100,37 @@ final class GameModel {
     /// A second line under it, when there's something worth seeing: on a
     /// bomb run, how far the bomb carried on forward as it fell.
     private(set) var missionDetail = ""
+    /// A warning or a bit of news under that: what the blast did to the
+    /// plane, or that the next stage is open.
+    private(set) var missionNote = ""
+
+    // Bomb-run stages. The bomb run is the main game: a ladder of stages,
+    // each with one new thing to learn, opened by stars on the one before.
+    /// The stage the next bomb run is on. Kept on the device.
+    var bombStage = 1 {
+        didSet {
+            guard bombStage != oldValue else { return }
+            pickWind()
+            if demo == nil { UserDefaults.standard.set(bombStage, forKey: Self.stageKey) }
+        }
+    }
+    var currentStage: BombStage { BombStage.number(bombStage) }
+    /// Best stars on each stage. Kept on the device; CI runs keep their own.
+    private(set) var stageProgress = StageProgress()
+    /// The wind for the next throw on a windy stage, m/s; positive is a
+    /// tailwind. Picked fresh for each throw, so he has to read the windsock.
+    private(set) var nextWind = 0.0
+    private static let stageKey = "FLBombStage"
+    private static let progressKey = "FLStageProgress"
+
+    /// Picks head- or tailwind for the next throw and shows it on the course.
+    private func pickWind(tailwind: Bool = Bool.random()) {
+        nextWind = currentStage.wind(tailwind: tailwind)
+        scene.setStage(currentStage, wind: nextWind)
+    }
+
+    /// CI: a set wind for the next throw.
+    func setWind(tailwind: Bool) { pickWind(tailwind: tailwind) }
 
     /// The parts picker is open on the planning screen.
     var showingBuilder = false
@@ -210,6 +241,17 @@ final class GameModel {
             if let raw = UserDefaults.standard.string(forKey: Self.missionKey),
                let saved = Mission(rawValue: raw) {
                 mission = saved
+            } else {
+                // The bomb run is the main game now: a new player starts there.
+                mission = .drop
+            }
+            if let data = UserDefaults.standard.data(forKey: Self.progressKey),
+               let saved = try? JSONDecoder().decode(StageProgress.self, from: data) {
+                stageProgress = saved
+            }
+            if UserDefaults.standard.object(forKey: Self.stageKey) != nil {
+                let saved = min(max(UserDefaults.standard.integer(forKey: Self.stageKey), 1), BombStage.count)
+                bombStage = stageProgress.isUnlocked(saved) ? saved : stageProgress.highestUnlocked
             }
             // The lead goes where he left it for that plane.
             if UserDefaults.standard.object(forKey: Self.ballastKey) != nil {
@@ -220,6 +262,7 @@ final class GameModel {
         // Observers don't run in init: put the plane in the scene by hand.
         scene.setPlane(plane, ballast: ballast)
         scene.setMission(mission)
+        pickWind()
         refreshBands()
         warmBands()
         restoreSoloGhost()
@@ -322,9 +365,14 @@ final class GameModel {
         showingBuilder = false
         flightCount += 1
         bombDropped = false
+        flewIntoTarget = false
         scene.launch(autopilot: autopilot)
         phase = .flying
     }
+
+    /// The plane flew into the target: there's nothing left to drop.
+    private(set) var flewIntoTarget = false
+    func bombRunOver() { flewIntoTarget = true }
 
     /// Lets the bomb go, on a bomb run.
     func dropBomb() {
@@ -370,6 +418,7 @@ final class GameModel {
     private func missionEnded(_ outcome: Outcome, distance: Double) {
         lastWasBest = false
         missionDetail = ""
+        missionNote = ""
         switch mission {
         case .distance:
             break
@@ -382,29 +431,88 @@ final class GameModel {
             missionResult = gentle ? (miss == 0 ? "Landed on the strip!" : "Landed \(where_)")
                                    : "Came down \(where_)"
         case .drop:
-            if outcome == .exploded, let hit = scene.bombImpact {
-                let x = hit.x
-                lastStars = DropTarget.stars(landingX: x)
-                let off = Feet.fromMetres(abs(x - DropTarget.x))
-                let miss = "\(FeetText.label(feet: Int(off.rounded()))) \(x < DropTarget.x ? "short" : "past")"
-                switch DropTarget.reaction(stars: lastStars) {
-                case .flattened: missionResult = "Direct hit! The shed is flattened"
-                case .roofOff: missionResult = "Blew the roof off! \(miss)"
-                case .rocked: missionResult = "Rocked the shed! \(miss)"
-                case .none: missionResult = "Missed the shed: \(miss)"
-                }
-                if let release = scene.bombReleaseX {
-                    let ahead = Feet.fromMetres(x - release)
-                    missionDetail = "It kept going \(FeetText.label(feet: Int((ahead / 5).rounded() * 5))) forward as it fell"
-                }
-            } else {
-                lastStars = 0
-                missionResult = scene.bombDropped ? "The plane came down before the bomb"
-                    : "The bomb never left the plane"
-            }
+            dropEnded(outcome)
         }
         phase = .ended(outcome)
         demo?.flightEnded(outcome)
+    }
+
+    /// A bomb run's stars and the words on the end card.
+    private func dropEnded(_ outcome: Outcome) {
+        missionNote = ""
+        let stage = currentStage
+        let name = stage.targetName
+        if scene.crashedIntoTarget {
+            lastStars = 0
+            missionResult = "You flew into the \(name)!"
+            missionDetail = "Only the bomb should hit it. Stay above it and let go early"
+        } else if outcome == .exploded, let hit = scene.bombImpact, let targetX = scene.boomTargetX {
+            let x = hit.x
+            let raw = scene.ringStars
+            let off = Feet.fromMetres(abs(x - targetX))
+            let miss = "\(FeetText.label(feet: Int(off.rounded()))) \(x < targetX ? "short" : "past")"
+            switch DropTarget.reaction(stars: raw) {
+            case .flattened:
+                missionResult = stage.isTruck ? "Direct hit! Flipped the truck" : "Direct hit! The shed is flattened"
+            case .roofOff:
+                missionResult = stage.isTruck ? "Blew the truck's box off! \(miss)" : "Blew the roof off! \(miss)"
+            case .rocked: missionResult = "Rocked the \(name)! \(miss)"
+            case .none: missionResult = "Missed the \(name): \(miss)"
+            }
+            var lines: [String] = []
+            if let release = scene.bombReleaseX {
+                let ahead = Feet.fromMetres(x - release)
+                let carried = FeetText.label(feet: Int((ahead / 5).rounded() * 5))
+                if let height = scene.bombReleaseHeight, stage.number == 2 {
+                    lines.append("Let go \(FeetText.feet(height, step: 5)) up, it kept going \(carried) forward")
+                } else {
+                    lines.append("It kept going \(carried) forward as it fell")
+                }
+                if let still = scene.stillAirImpactX, scene.windX != 0 {
+                    let push = Feet.fromMetres(abs(x - still))
+                    let feet = FeetText.label(feet: Int((push / 5).rounded() * 5))
+                    lines.append(scene.windX > 0 ? "The tailwind carried it \(feet) farther"
+                                                 : "The headwind cost it \(feet)")
+                }
+                if stage.isTruck, let t0 = scene.bombReleaseTime, let t1 = scene.bombImpactTime {
+                    let drove = Feet.fromMetres(stage.targetSpeed * (t1 - t0))
+                    lines.append("The truck drove \(FeetText.label(feet: Int((drove / 5).rounded() * 5))) while it fell")
+                }
+            }
+            missionDetail = lines.joined(separator: "\n")
+            lastStars = Blast.stars(raw, after: scene.blastEffect)
+            switch scene.blastEffect {
+            case .clear: break
+            case .rattled:
+                missionNote = raw > 0
+                    ? "The blast rattled your plane: lost a star. Keep \(Blast.safeFeet) ft clear of the bang"
+                    : "The blast rattled your plane. Keep \(Blast.safeFeet) ft clear of the bang"
+            case .wrecked:
+                missionNote = "Too low! The blast caught your plane. Keep \(Blast.safeFeet) ft clear of the bang"
+            }
+        } else {
+            lastStars = 0
+            missionResult = scene.bombDropped ? "The plane came down before the bomb"
+                : "The bomb never left the plane"
+            missionDetail = ""
+        }
+        if let opened = stageProgress.record(stage: stage.number, stars: lastStars) {
+            let news = "Stage \(opened) is open: \(BombStage.number(opened).title)!"
+            missionNote = missionNote.isEmpty ? news : missionNote + "\n" + news
+        }
+        saveProgress()
+    }
+
+    private func saveProgress() {
+        guard demo == nil, let data = try? JSONEncoder().encode(stageProgress) else { return }
+        UserDefaults.standard.set(data, forKey: Self.progressKey)
+    }
+
+    /// Picks a stage on the planning screen, if it's open.
+    func chooseStage(_ number: Int) {
+        guard phase == .ready, (1...BombStage.count).contains(number),
+              stageProgress.isUnlocked(number) else { return }
+        bombStage = number
     }
 
     func openReplay() {
@@ -424,6 +532,7 @@ final class GameModel {
         let afterFlight = phase != .ready
         phase = .ready
         scene.enterPlanning()
+        if afterFlight && mission == .drop && currentStage.hasWind { pickWind() }
         if afterFlight && match.isMultiplayer { passTurn() }
         refreshGhosts()
     }

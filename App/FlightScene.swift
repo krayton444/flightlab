@@ -77,6 +77,29 @@ final class FlightScene: SKScene {
     private var shedAway = 1.0
     /// The glider came down before its bomb did: it waits on the grass.
     private var planeDown = false
+    /// The bomb-run stage for this throw: its cliff, its target, its wind.
+    private(set) var stage = BombStage.number(1)
+    /// This throw's wind, m/s: positive is a tailwind. Bomb runs only.
+    private(set) var windX = 0.0
+    /// He flew the plane into the target. It doesn't count as a hit.
+    private(set) var crashedIntoTarget = false
+    /// What the bang did to the plane.
+    private(set) var blastEffect: Blast.Effect = .clear
+    /// Stars by the rings for where the bomb went off, before the blast's
+    /// penalty: what the target shows.
+    private(set) var ringStars = 0
+    /// Where the target was when the bomb went off, metres.
+    private(set) var boomTargetX: Double?
+    /// The plane is gone: caught in the blast, or flown into the target.
+    private var planeLost = false
+    /// The truck stops where it is once a bomb has rocked it.
+    private var targetStopTime: Double?
+    private let sootPuff = SootPuffNode()
+    private var cliffNode: SKNode?
+    private var drawnCliffTop = 0.0
+    /// Top of the cliff for this throw: a bomb-run stage may stand on a
+    /// higher one.
+    var cliffTop: Double { mission == .drop ? stage.cliffHeight : Self.launchAltitude }
     /// How far the live camera leads the glider, eased so it doesn't jump
     /// when the camera moves to the bomb and the explosion, which it centres.
     private var cameraLead: CGFloat = 1
@@ -112,6 +135,10 @@ final class FlightScene: SKScene {
     // things of a known size. It never pulls back so far that the glider is
     // too small to see its pitch: at 4 the 1 m glider is 25 points.
     static let maxLiveZoom: CGFloat = 4.0
+    /// On a bomb run the camera may pull back further, so the target is in
+    /// view from the high cliff: the plane is smaller, but he's aiming.
+    static let bombRunMaxZoom: CGFloat = 7.0
+    var maxZoom: CGFloat { cliffTop > Self.launchAltitude ? Self.bombRunMaxZoom : Self.maxLiveZoom }
     /// Seconds for the live zoom to settle; slow enough not to swim.
     static let liveZoomLag = 0.9
     /// Where the glider sits when the camera is pulled back: this fraction of
@@ -138,6 +165,15 @@ final class FlightScene: SKScene {
     }
     /// The hangar panel and Throw button, in view coordinates.
     var planningPanelFrame: CGRect?
+    /// The bomb run's stage buttons under the chips at the top, in view
+    /// coordinates, when they're up: the course fits below them.
+    var stageBarFrame: CGRect?
+    /// Screen points kept clear above the course for the chips (and the
+    /// stage buttons).
+    private var planTopReserve: CGFloat {
+        guard let bar = stageBarFrame else { return 60 }
+        return max(60, bar.maxY - safeInsets.top + 12)
+    }
     static let launchColour = SKColor(red: 1.0, green: 0.55, blue: 0.10, alpha: 1)
     private let planNode = SKNode()
     private let startMarker = SKShapeNode(circleOfRadius: 10)
@@ -221,7 +257,7 @@ final class FlightScene: SKScene {
 
         scenery.zPosition = -10
         addChild(scenery)
-        addChild(SceneryNode.makeCliff(top: Self.launchAltitude))
+        rebuildCliff()
         addChild(SceneryNode.makeLandmarks())
 
         shadow.fillColor = SKColor(red: 0.10, green: 0.22, blue: 0.08, alpha: 1)
@@ -249,7 +285,7 @@ final class FlightScene: SKScene {
         planNode.addChild(ghostLine)
         startMarker.fillColor = Self.launchColour.withAlphaComponent(0.35)
         startMarker.strokeColor = Self.launchColour
-        startMarker.position = Units.point(x: 0, y: Self.launchAltitude)
+        startMarker.position = Units.point(x: 0, y: cliffTop)
         startMarker.zPosition = 9
         planNode.addChild(startMarker)
         var feet = 100
@@ -273,8 +309,11 @@ final class FlightScene: SKScene {
         }
 
         missionMarkers.zPosition = 2
-        missionMarkers.configure(mission)
+        missionMarkers.configure(mission, stage: stage)
+        missionMarkers.setWind(windX)
         addChild(missionMarkers)
+        sootPuff.zPosition = 11
+        addChild(sootPuff)
         fallingBomb.zPosition = 9
         fallingBomb.isHidden = true
         addChild(fallingBomb)
@@ -296,7 +335,7 @@ final class FlightScene: SKScene {
         replayOverlay.isHidden = true
         addChild(replayOverlay)
 
-        hud.configure(maxAltitude: Self.launchAltitude + 8, maxSpeed: 22, stallSpeed: stallSpeed)
+        hud.configure(maxAltitude: cliffTop + 8, maxSpeed: 22, stallSpeed: stallSpeed)
         layoutScreen()
         resetToLaunch()
         if isPlanning { enterPlanning() }
@@ -333,9 +372,80 @@ final class FlightScene: SKScene {
     func setMission(_ mission: Mission) {
         guard !isRunning, !isReplaying else { return }
         self.mission = mission
-        missionMarkers.configure(mission)
+        missionMarkers.configure(mission, stage: stage)
         for flag in starFlags { flag.isHidden = mission != .distance }
         aircraft.showBomb(mission == .drop)
+        refreshCourse()
+    }
+
+    /// Sets the bomb-run stage and the wind for the next throw.
+    func setStage(_ stage: BombStage, wind: Double) {
+        guard !isRunning, !isReplaying else { return }
+        self.stage = stage
+        windX = stage.hasWind ? wind : 0
+        missionMarkers.configure(mission, stage: stage)
+        missionMarkers.setWind(windX)
+        refreshCourse()
+    }
+
+    /// After a change of mission or stage: the cliff, where the throw
+    /// starts, and the plane back on the cliff top.
+    private func refreshCourse() {
+        guard isSetUp else { return }
+        rebuildCliff()
+        startMarker.position = Units.point(x: 0, y: cliffTop)
+        hud.configure(maxAltitude: cliffTop + 8, maxSpeed: 22, stallSpeed: stallSpeed)
+        drawnPlanZoom = 0
+        resetToLaunch()
+    }
+
+    private func rebuildCliff() {
+        guard cliffNode == nil || drawnCliffTop != cliffTop else { return }
+        cliffNode?.removeFromParent()
+        let cliff = SceneryNode.makeCliff(top: cliffTop)
+        addChild(cliff)
+        cliffNode = cliff
+        drawnCliffTop = cliffTop
+    }
+
+    /// The flight is over the target: the plane itself is inside the shed
+    /// or the truck. Checked at the nose, the middle and the tail.
+    private func planeHitsTarget() -> Bool {
+        guard mission == .drop else { return false }
+        let c = cos(state.pitch), sn = sin(state.pitch)
+        let cg = simulator.airframe.centreOfGravityX
+        return [0.45, 0.0, -0.75].contains { bx in
+            let rx = bx - cg
+            return stage.contains(x: state.x + rx * c, y: state.y + rx * sn, time: simTime)
+        }
+    }
+
+    /// He flew into the target. The bomb still under the wing goes off
+    /// right there, and takes the plane with it; the target only rocks.
+    private func flewIntoTarget() {
+        crashedIntoTarget = true
+        planeLost = true
+        model?.bombRunOver()
+        bombExploded = true
+        sinceBoom = 0
+        blastEffect = .wrecked
+        if let drop = bombDrop {
+            // A bomb still in the air stops where it is.
+            let i = max(0, min(drop.impact, Int(((simTime - drop.time) / Bomb.step).rounded())))
+            bombDrop = (drop.time, drop.path, i)
+        }
+        explosion.build(atX: state.x, y: max(state.y, 0))
+        ringStars = 0
+        shedReaction = .rocked
+        boomTargetX = stage.targetX(at: simTime)
+        shedAway = state.x <= (boomTargetX ?? 0) ? 1 : -1
+        targetStopTime = simTime
+    }
+
+    /// Where the target is `time` seconds into the flight: the truck drives
+    /// until a bomb rocks it.
+    private func targetX(at time: Double) -> Double {
+        stage.targetX(at: min(time, targetStopTime ?? .infinity))
     }
 
     /// Lets the bomb go, with the glider's own speed at that point (its
@@ -343,15 +453,16 @@ final class FlightScene: SKScene {
     /// there's nothing to drop.
     @discardableResult
     func dropBomb() -> Bool {
-        guard isRunning, mission == .drop, bombDrop == nil, !planeDown else { return false }
+        guard isRunning, mission == .drop, bombDrop == nil, !planeDown, !bombExploded else { return false }
         let loaded = simulator.airframe
         let rx = Bomb.x - loaded.centreOfGravityX, ry = Bomb.y - loaded.centreOfGravityY
         let c = cos(state.pitch), s = sin(state.pitch)
         let wx = rx * c - ry * s, wy = rx * s + ry * c
         let path = Bomb.fall(fromX: state.x + wx, y: state.y + wy,
                              velocityX: state.velocityX - state.pitchRate * wy,
-                             velocityY: state.velocityY + state.pitchRate * wx)
-        bombDrop = (simTime, path, Bomb.impactIndex(path))
+                             velocityY: state.velocityY + state.pitchRate * wx,
+                             windX: simulator.windX)
+        bombDrop = (simTime, path, stage.impactIndex(path, releaseTime: simTime))
         var light = airframe
         light.thrust = simulator.airframe.thrust
         simulator.airframe = light
@@ -364,8 +475,21 @@ final class FlightScene: SKScene {
     var bombImpact: PathPoint? { bombDrop.map { $0.path[$0.impact] } }
     /// Where he let it go, metres along the ground.
     var bombReleaseX: Double? { bombDrop?.path.first?.x }
+    /// How high he let it go, metres.
+    var bombReleaseHeight: Double? { bombDrop?.path.first?.y }
+    /// When he let it go, seconds into the flight.
+    var bombReleaseTime: Double? { bombDrop?.time }
+    /// Where the bomb would have gone off in still air, let go at the same
+    /// place with the same speed through the air: how much the wind moved it.
+    var stillAirImpactX: Double? {
+        guard let drop = bombDrop, drop.path.count > 1, simulator.windX != 0 else { return nil }
+        let a = drop.path[0], b = drop.path[1]
+        let vx = (b.x - a.x) / Bomb.step - simulator.windX
+        let vy = (b.y - a.y) / Bomb.step
+        return Bomb.fall(fromX: a.x, y: a.y, velocityX: vx, velocityY: vy).last?.x
+    }
     /// When it goes off, seconds into the flight.
-    private var bombImpactTime: Double? { bombDrop.map { $0.time + Double($0.impact) * Bomb.step } }
+    var bombImpactTime: Double? { bombDrop.map { $0.time + Double($0.impact) * Bomb.step } }
 
     /// The dotted line from where he let go straight down to the grass.
     private func drawReleaseLine() {
@@ -428,18 +552,33 @@ final class FlightScene: SKScene {
     /// is over. The glider flies on out of the picture while the smoke
     /// clears, but the flight's recording stops here.
     private func explode() {
-        guard let impact = bombImpact, !bombExploded else { return }
+        guard let impact = bombImpact, let t = bombImpactTime, !bombExploded else { return }
         bombExploded = true
         sinceBoom = 0
         explosion.build(atX: impact.x, y: impact.y)
-        shedReaction = DropTarget.reaction(stars: DropTarget.stars(landingX: impact.x))
-        shedAway = impact.x <= DropTarget.x ? 1 : -1
+        let targetAt = targetX(at: t)
+        boomTargetX = targetAt
+        ringStars = stage.stars(impactX: impact.x, time: t)
+        shedReaction = DropTarget.reaction(stars: ringStars)
+        shedAway = impact.x <= targetAt ? 1 : -1
+        if shedReaction != .none { targetStopTime = t }
+        // How close the plane is to the bang decides what it does to it.
+        let dx = state.x - impact.x, dy = max(state.y, 0) - impact.y
+        blastEffect = Blast.effect(distance: (dx * dx + dy * dy).squareRoot())
+        planeLost = blastEffect == .wrecked
     }
 
     /// The shed, `time` seconds after the bang (negative: before it).
-    private func showShed(boomTime: Double?) {
+    private func showShed(boomTime: Double?, clock: Double) {
+        let started = boomTime.map { $0 >= 0 && bombExploded } ?? false
+        if let truck = missionMarkers.truck {
+            let x = targetX(at: clock)
+            missionMarkers.placeTarget(x: x)
+            truck.show(started ? shedReaction : .none, awayFromBlast: shedAway, at: boomTime ?? 0,
+                       distance: x - stage.targetStartX)
+        }
         guard let shed = missionMarkers.shed else { return }
-        guard let t = boomTime, bombExploded, t >= 0 else {
+        guard let t = boomTime, started else {
             shed.show(.none, awayFromBlast: 1, at: 0)
             return
         }
@@ -644,7 +783,7 @@ final class FlightScene: SKScene {
         replayOverlay.isHidden = true
         oldOverlay.parent?.addChild(replayOverlay)
         oldOverlay.removeFromParent()
-        hud.configure(maxAltitude: Self.launchAltitude + 8, maxSpeed: 22, stallSpeed: stallSpeed)
+        hud.configure(maxAltitude: cliffTop + 8, maxSpeed: 22, stallSpeed: stallSpeed)
     }
 
     private func leavePlanning() {
@@ -656,9 +795,9 @@ final class FlightScene: SKScene {
     /// Fits the course into the safe area above the Throw button.
     var planningZoom: CGFloat {
         let width = max(size.width - safeInsets.left - safeInsets.right - 24, 1)
-        let height = max(size.height - safeInsets.top - safeInsets.bottom - planBottomReserve - 60, 1)
+        let height = max(size.height - safeInsets.top - safeInsets.bottom - planBottomReserve - planTopReserve, 1)
         return max(Units.points(Self.planMaxX - Self.planMinX) / width,
-                   Units.points(Self.planMaxY) / height)
+                   Units.points(max(Self.planMaxY, cliffTop + 12)) / height)
     }
 
     private func placePlanningCamera() {
@@ -732,7 +871,7 @@ final class FlightScene: SKScene {
 
     /// The flight so far, in metres, for scoring and for next time's ghost.
     func flownPath() -> [PathPoint] {
-        var path = [PathPoint(x: 0, y: Self.launchAltitude)]
+        var path = [PathPoint(x: 0, y: cliffTop)]
         for (i, r) in recording.enumerated() where i % 6 == 0 || i == recording.count - 1 {
             path.append(PathPoint(x: r.frame.state.x, y: max(r.frame.state.y, 0)))
         }
@@ -740,7 +879,11 @@ final class FlightScene: SKScene {
     }
 
     private func resetToLaunch() {
-        state = FlightState.launched(from: 0, Self.launchAltitude, speed: Self.launchSpeed, angle: 0)
+        state = FlightState.launched(from: 0, cliffTop, speed: Self.launchSpeed, angle: 0)
+        // Thrown at the usual speed through the air, whatever the wind.
+        let wind = mission == .drop ? windX : 0
+        state.velocityX += wind
+        simulator.windX = wind
         lastFrame = nil
         simTime = 0
         accumulator = 0
@@ -760,6 +903,13 @@ final class FlightScene: SKScene {
         sinceBoom = 0
         planeDown = false
         shedReaction = .none
+        crashedIntoTarget = false
+        blastEffect = .clear
+        ringStars = 0
+        boomTargetX = nil
+        planeLost = false
+        targetStopTime = nil
+        sootPuff.isHidden = true
         explosion.clear()
         bombTrail.path = nil
         releaseLine.path = nil
@@ -770,6 +920,8 @@ final class FlightScene: SKScene {
         simulator.airframe = mission == .drop ? Bomb.carried(by: airframe) : airframe
         aircraft.showBomb(mission == .drop)
         missionMarkers.shed?.show(.none, awayFromBlast: 1, at: 0)
+        missionMarkers.truck?.show(.none, awayFromBlast: 1, at: 0, distance: 0)
+        missionMarkers.placeTarget(x: stage.targetStartX)
         aircraft.clearCrash()
         debris.clear()
         brokeUp = false
@@ -786,7 +938,7 @@ final class FlightScene: SKScene {
         // Glider at `liveRaise` above centre, ground 2 m clear of the
         // bottom edge of the safe area.
         let needed = Units.points(max(altitude, 0) + 2) / (usable * (0.5 + liveRaise))
-        return min(Self.maxLiveZoom, max(1, needed))
+        return min(maxZoom, max(1, needed))
     }
 
     private func snapLiveZoom() {
@@ -933,8 +1085,9 @@ final class FlightScene: SKScene {
 
             if bombExploded {
                 // After the bang: the glider flies on out of the picture,
-                // unrecorded, until the end card comes up.
-                if state.y > 0 {
+                // unrecorded, until the end card comes up. Unless the bang
+                // took it.
+                if state.y > 0 && !planeLost {
                     let frame = simulator.step(state, dt: Self.fixedStep, elevator: elevator)
                     state = frame.state
                     lastFrame = frame
@@ -973,6 +1126,8 @@ final class FlightScene: SKScene {
                 explode()
             } else if planeDown {
                 continue
+            } else if planeHitsTarget() {
+                flewIntoTarget()
             } else if state.y <= 0 {
                 if bombFalling { touchDownBeforeBomb() } else { touchDown() }
             } else if simTime >= Self.maxFlightTime && !bombFalling {
@@ -1064,7 +1219,7 @@ final class FlightScene: SKScene {
         let showBoom = bombExploded && boomTime >= 0
         explosion.isHidden = !showBoom
         if showBoom { explosion.show(at: boomTime) }
-        showShed(boomTime: bombExploded ? boomTime : nil)
+        showShed(boomTime: bombExploded ? boomTime : nil, clock: clock)
         let onBomb = bombAt != nil || showBoom
         aircraft.spinPropeller(running: (isRunning || isReplaying) && shownTime < Catalog.motorSeconds,
                                time: shownTime)
@@ -1074,7 +1229,16 @@ final class FlightScene: SKScene {
         // apart after it, back together if he scrubs back.
         let debrisTime = isReplaying ? (model?.replayTime ?? 0) - recordingDuration : sinceImpact
         let showDebris = brokeUp && debrisTime >= 0
-        aircraft.isHidden = showDebris
+        let lostToBlast = planeLost && showBoom
+        aircraft.isHidden = showDebris || lostToBlast
+        // Rattled by the blast: a puff of soot and a wobble.
+        if blastEffect == .rattled && showBoom {
+            sootPuff.position = position
+            sootPuff.show(at: boomTime)
+            aircraft.zRotation += CGFloat(0.3 * sin(boomTime * 30) * exp(-3 * boomTime))
+        } else {
+            sootPuff.isHidden = true
+        }
         debris.isHidden = !showDebris
         if showDebris { debris.show(at: debrisTime) }
 
@@ -1145,7 +1309,7 @@ final class FlightScene: SKScene {
             replayOverlay.update(state: r.frame.state, diagnostics: r.frame.diagnostics, elevator: r.elevator)
         }
 
-        updateShadow(x: shownState.x, altitude: max(shownState.y, 0), hidden: showDebris)
+        updateShadow(x: shownState.x, altitude: max(shownState.y, 0), hidden: showDebris || lostToBlast)
         trail.lineWidth = 2 * cameraNode.xScale
 
         if !isReplaying && trailPoints.count > 1 {
@@ -1210,7 +1374,7 @@ final class FlightScene: SKScene {
     private var boomFocus: CGPoint {
         let fire = explosion.focus
         guard shedReaction != .none else { return fire }
-        let shedX = Units.points(DropTarget.x)
+        let shedX = Units.points(boomTargetX ?? stage.targetStartX)
         return CGPoint(x: (fire.x + shedX) / 2, y: max(fire.y, Units.points(2)))
     }
 
@@ -1220,10 +1384,10 @@ final class FlightScene: SKScene {
     private var boomWidthZoom: CGFloat {
         var span = 9.0
         if shedReaction != .none {
-            span += abs(explosion.groundX - DropTarget.x) + 2 * DropTarget.shedHalfWidth
+            span += abs(explosion.groundX - (boomTargetX ?? stage.targetStartX)) + 2 * stage.halfWidth
         }
         let usable = max(size.width - safeInsets.left - safeInsets.right, 1)
-        return min(Self.maxLiveZoom, Units.points(span) / usable)
+        return min(maxZoom, Units.points(span) / usable)
     }
 
     /// The replay's view of the bomb's fall: far enough out to see where it

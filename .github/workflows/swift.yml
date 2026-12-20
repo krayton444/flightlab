@@ -40,7 +40,7 @@ jobs:
   ios-app:
     name: ${{ matrix.name }}
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -98,6 +98,8 @@ jobs:
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" ghosts 290 artifacts "${{ matrix.orientation }}"
       - name: Scripted missions, strip landing and two bomb runs
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" missions 290 artifacts "${{ matrix.orientation }}"
+      - name: Scripted bomb-run stages 1 to 4, the shed crash and the blast
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" stages 480 artifacts "${{ matrix.orientation }}"
       - name: Scripted hard crash, breakup and its replay
         run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" crash 95 artifacts "${{ matrix.orientation }}"
       - name: Screenshot previews in the log
