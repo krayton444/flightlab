@@ -175,7 +175,9 @@ struct HangarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             BalanceView(build: model.plane.build, ballast: model.ballast)
-                .frame(height: compact ? 46 : 58)
+                // Tall enough for the canopy and the half-height fin with the
+                // plane its full width (0.16 m above the axis).
+                .frame(height: compact ? 62 : 70)
             // While a new build is being measured, the track is plain and the
             // chip says so, rather than showing the last build's reading.
             BallastTrack(value: $model.ballast, bands: model.checkingBands ? [] : model.bands)
@@ -247,7 +249,9 @@ struct BalanceView: View {
         let build = build, ballast = ballast
         return Canvas { context, size in
             let w = Double(size.width), h = Double(size.height)
-            let axisY = h * 0.42
+            // The axis sits low: the canopy and fin need the room above it,
+            // and below it only the lead block and the fulcrum.
+            let axisY = max(h * 0.42, h - 22)
             // Points per metre: the plane's length across the strip, unless
             // the strip is too short for its canopy and fin, then less, so
             // nothing is cut off at the top. Centred either way.
