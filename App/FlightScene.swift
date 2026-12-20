@@ -50,6 +50,12 @@ final class FlightScene: SKScene {
     private let hud = HUDNode()
     private let scenery = SceneryNode()
     private let trail = SKShapeNode()
+    /// Smoke from the motor while it runs, left hanging in the air behind.
+    private let smoke = SKEmitterNode()
+    /// Counts up to the next stall streak.
+    private var streakClock = 0.0
+    /// Day most times; now and then a sunset, for something new to see.
+    private(set) var timeOfDay: TimeOfDay = Int.random(in: 0..<3) == 0 ? .sunset : .day
     /// The glider's shadow on the ground, straight below it. Dark and wide
     /// near the ground, small and faint high up, so he can read his height
     /// off the grass without looking at a meter.
@@ -180,6 +186,7 @@ final class FlightScene: SKScene {
         sky.zPosition = -100
         screenNode.addChild(sky)
         backdrop.zPosition = -90
+        backdrop.apply(timeOfDay)
         screenNode.addChild(backdrop)
         hud.zPosition = 100
         screenNode.addChild(hud)
@@ -202,6 +209,7 @@ final class FlightScene: SKScene {
 
         aircraft.zPosition = 10
         addChild(aircraft)
+        setUpSmoke()
         debris.zPosition = 10
         addChild(debris)
         ghostLayer.zPosition = 7
@@ -259,7 +267,7 @@ final class FlightScene: SKScene {
     }
 
     private func layoutScreen() {
-        sky.texture = SKTexture(image: Self.skyImage(size: size))
+        sky.texture = SKTexture(image: Self.skyImage(size: size, time: timeOfDay))
         sky.size = size
         relayout()
     }
@@ -275,24 +283,133 @@ final class FlightScene: SKScene {
         }
     }
 
-    private static func skyImage(size: CGSize) -> UIImage {
+    /// Switches between day and sunset: sky, sun, hills and haze.
+    func setTimeOfDay(_ time: TimeOfDay) {
+        timeOfDay = time
+        backdrop.apply(time)
+        if isSetUp { layoutScreen() }
+    }
+
+    private static func skyImage(size: CGSize, time: TimeOfDay) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: max(size.height, 4)), format: format)
         return renderer.image { ctx in
-            // Deep blue overhead, fading to a pale, slightly warm haze at
-            // the horizon.
-            let colors = [
-                UIColor(red: 0.18, green: 0.45, blue: 0.86, alpha: 1).cgColor,
-                UIColor(red: 0.42, green: 0.68, blue: 0.95, alpha: 1).cgColor,
-                UIColor(red: 0.80, green: 0.90, blue: 0.98, alpha: 1).cgColor,
-                UIColor(red: 0.97, green: 0.94, blue: 0.86, alpha: 1).cgColor
-            ] as CFArray
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
+            // Day: deep blue overhead, fading to a pale, slightly warm haze
+            // at the horizon. Sunset: dusky violet overhead through rose to
+            // orange and gold at the horizon.
+            let stops: [UIColor]
+            switch time {
+            case .day:
+                stops = [UIColor(red: 0.18, green: 0.45, blue: 0.86, alpha: 1),
+                         UIColor(red: 0.42, green: 0.68, blue: 0.95, alpha: 1),
+                         UIColor(red: 0.80, green: 0.90, blue: 0.98, alpha: 1),
+                         UIColor(red: 0.97, green: 0.94, blue: 0.86, alpha: 1)]
+            case .sunset:
+                stops = [UIColor(red: 0.20, green: 0.20, blue: 0.46, alpha: 1),
+                         UIColor(red: 0.58, green: 0.38, blue: 0.62, alpha: 1),
+                         UIColor(red: 0.98, green: 0.58, blue: 0.40, alpha: 1),
+                         UIColor(red: 1.00, green: 0.80, blue: 0.50, alpha: 1)]
+            }
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                      colors: stops.map(\.cgColor) as CFArray,
                                       locations: [0, 0.45, 0.85, 1])!
             ctx.cgContext.drawLinearGradient(
                 gradient, start: .zero, end: CGPoint(x: 0, y: max(size.height, 4)), options: [])
         }
+    }
+
+    // MARK: - Effects
+
+    /// A soft white dot, for smoke.
+    private static let puffTexture: SKTexture = {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 32, height: 32)
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let colors = [UIColor(white: 1, alpha: 1).cgColor, UIColor(white: 1, alpha: 0).cgColor] as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1])!
+            ctx.cgContext.drawRadialGradient(gradient, startCenter: CGPoint(x: 16, y: 16), startRadius: 0,
+                                             endCenter: CGPoint(x: 16, y: 16), endRadius: 16, options: [])
+        }
+        return SKTexture(image: image)
+    }()
+
+    private func setUpSmoke() {
+        smoke.particleTexture = Self.puffTexture
+        smoke.particleBirthRate = 0
+        smoke.particleLifetime = 1.8
+        smoke.particleLifetimeRange = 0.5
+        smoke.particleAlpha = 0.5
+        smoke.particleAlphaSpeed = -0.26
+        smoke.particleScale = 0.30
+        smoke.particleScaleRange = 0.10
+        smoke.particleScaleSpeed = 0.45
+        smoke.particleSpeed = 6
+        smoke.particleSpeedRange = 5
+        smoke.emissionAngleRange = 2 * .pi
+        smoke.particleColor = SKColor(white: 0.94, alpha: 1)
+        smoke.particleColorBlendFactor = 1
+        smoke.zPosition = 9
+        smoke.targetNode = self
+        addChild(smoke)
+    }
+
+    /// Smoke while the motor runs, live only: puffs left in the air mark
+    /// where the power was on.
+    private func updateSmoke() {
+        let running = isRunning && aircraft.hasPropeller && simTime < Catalog.motorSeconds
+        smoke.particleBirthRate = running ? 45 : 0
+        if running { smoke.position = aircraft.convert(aircraft.exhaustPoint, to: self) }
+    }
+
+    /// Short white streaks tumbling off the top of the wing once it is past
+    /// its stall break: the air no longer follows the wing. More streaks the
+    /// deeper the stall. Live, and in the replay while it plays.
+    private func updateStallStreaks(diagnostics: [PanelDiagnostic]?, state: FlightState) {
+        let playing = isRunning || (isReplaying && (model?.isReplayPlaying ?? false))
+        guard playing, !aircraft.isHidden,
+              let severity = diagnostics?.first(where: { $0.panelID == "wing" })?.stallSeverity,
+              severity > 0.25 else {
+            streakClock = 0
+            return
+        }
+        let replaySlow = isReplaying ? 0.25 : 1   // the replay runs at quarter speed
+        streakClock += frameDT * (10 + 30 * severity) * replaySlow
+        var spawned = 0
+        while streakClock >= 1 && spawned < 4 {
+            streakClock -= 1
+            spawned += 1
+            spawnStreak(state: state, slow: replaySlow)
+        }
+    }
+
+    private func spawnStreak(state: FlightState, slow: Double) {
+        let pitch = state.pitch
+        // Over the back half of the wing's top, where the flow breaks away.
+        let bx = Double.random(in: -0.20 ... 0.02), by = Double.random(in: 0.03 ... 0.12)
+        let p = CGPoint(x: aircraft.position.x + Units.points(bx * cos(pitch) - by * sin(pitch)),
+                        y: aircraft.position.y + Units.points(bx * sin(pitch) + by * cos(pitch)))
+        // The way the air streams past the glider: opposite its velocity.
+        let flow = atan2(-state.velocityY, -state.velocityX)
+        let streak = SKSpriteNode(color: SKColor(white: 1, alpha: 1),
+                                  size: CGSize(width: Units.points(Double.random(in: 0.10 ... 0.20)),
+                                               height: max(Units.points(0.008), 0.8 * cameraNode.xScale)))
+        streak.name = "stallStreak"
+        streak.alpha = 0.8
+        streak.position = p
+        streak.zRotation = CGFloat(flow + Double.random(in: -0.5 ... 0.5))
+        streak.zPosition = 11
+        addChild(streak)
+        let swirl = flow + Double.random(in: -0.9 ... 0.9)
+        let drift = CGVector(dx: Units.points(0.25 * cos(swirl)), dy: Units.points(0.25 * sin(swirl) + 0.08))
+        let life = 0.45 / slow
+        streak.run(.sequence([
+            .group([.move(by: drift, duration: life),
+                    .rotate(byAngle: CGFloat.random(in: -1.2 ... 1.2), duration: life),
+                    .fadeOut(withDuration: life)]),
+            .removeFromParent()
+        ]))
     }
 
     // MARK: - Flight lifecycle
@@ -469,6 +586,8 @@ final class FlightScene: SKScene {
         touchStartY = nil
         trailPoints.removeAll()
         trail.path = nil
+        children.filter { $0.name == "stallStreak" }.forEach { $0.removeFromParent() }
+        smoke.resetSimulation()
         aircraft.clearCrash()
         debris.clear()
         brokeUp = false
@@ -655,7 +774,9 @@ final class FlightScene: SKScene {
         if pitch > .pi { pitch -= 2 * .pi }
         if pitch < -.pi { pitch += 2 * .pi }
         let gentle = Touchdown.isGentle(sinkRate: sink, pitch: pitch, speed: state.speed)
-        if !gentle {
+        if gentle {
+            aircraft.runLandingDust()
+        } else {
             let breaks = sink >= DebrisNode.breakupSinkRate
             aircraft.runCrashPuff(breakup: breaks)
             if breaks { breakUp() }
@@ -706,6 +827,8 @@ final class FlightScene: SKScene {
         aircraft.position = position
         aircraft.zRotation = CGFloat(shownState.pitch)
         aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
+        updateStallStreaks(diagnostics: shownDiagnostics, state: shownState)
+        updateSmoke()
         let shownTime = replayed?.time ?? simTime
         aircraft.spinPropeller(running: (isRunning || isReplaying) && shownTime < Catalog.motorSeconds,
                                time: shownTime)

@@ -42,6 +42,8 @@ final class DemoDirector {
         // ballast script starts from the game's nose-heavy default. Every
         // script starts from the starting glider, whatever was saved.
         if mode != "m4" { model.ballast = Catalog.ballastSweetSpot }
+        // Day for the screenshots, but the altitude glide shows the sunset.
+        model.scene.setTimeOfDay(mode == "alt" ? .sunset : .day)
         write("demo \(mode) started")
     }
 

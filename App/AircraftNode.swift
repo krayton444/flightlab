@@ -144,11 +144,24 @@ final class AircraftNode: SKNode {
         propeller.anchorPoint = piece.anchor
     }
 
-    /// The stabiliser turns with the elevator, exactly as the model has it.
-    /// Each lifting surface reddens as it goes past its stall break.
+    /// The elevator only moves a few degrees, which at flying size is a
+    /// fraction of a point. The drawing turns the stabiliser this many times
+    /// further so he can see it answer his finger. Drawing only: the model
+    /// and the replay's numbers use the real angle.
+    static let drawnElevatorGain = 3.0
+
+    var hasPropeller: Bool { propeller != nil }
+
+    /// Where the motor's smoke comes out: under the nose, behind the
+    /// propeller, in this node's points.
+    var exhaustPoint: CGPoint { local(bodySpan.front - 0.10, -0.045) }
+
+    /// The stabiliser turns with the elevator, as the model has it (drawn
+    /// `drawnElevatorGain` times larger). Each lifting surface reddens as it
+    /// goes past its stall break.
     func update(elevator: Double, diagnostics: [PanelDiagnostic]?) {
         for (_, surface) in controlSurfaces {
-            surface.node.zRotation = CGFloat(surface.rotation + elevator)
+            surface.node.zRotation = CGFloat(surface.rotation + Self.drawnElevatorGain * elevator)
         }
         for (id, node) in surfaceSprites {
             let severity = diagnostics?.first { $0.panelID == id }?.stallSeverity ?? 0
@@ -174,6 +187,26 @@ final class AircraftNode: SKNode {
             let drift = CGVector(dx: CGFloat(i - 3) * 14, dy: 30 + CGFloat(i % 3) * 12)
             puff.run(.sequence([
                 .group([.move(by: drift, duration: 0.9), .scale(to: 3.2, duration: 0.9), .fadeOut(withDuration: 0.9)]),
+                .removeFromParent()
+            ]))
+        }
+    }
+
+    /// A little dust kicked forward where a good landing touches the grass.
+    func runLandingDust() {
+        guard let parent else { return }
+        for i in 0..<6 {
+            let puff = SKShapeNode(circleOfRadius: Units.points(0.045))
+            puff.name = "crashPuff"
+            puff.fillColor = SKColor(red: 0.82, green: 0.74, blue: 0.56, alpha: 0.75)
+            puff.strokeColor = .clear
+            puff.position = CGPoint(x: position.x + CGFloat(i - 3) * 7, y: 3)
+            puff.zPosition = 11
+            parent.addChild(puff)
+            let drift = CGVector(dx: 16 + CGFloat(i) * 7, dy: 6 + CGFloat(i % 3) * 5)
+            puff.run(.sequence([
+                .group([.move(by: drift, duration: 1.1), .scale(to: 2.8, duration: 1.1),
+                        .fadeOut(withDuration: 1.1)]),
                 .removeFromParent()
             ]))
         }
