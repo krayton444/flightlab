@@ -147,7 +147,7 @@ jobs:
       - name: Install app
         run: xcrun simctl install "${{ steps.sim.outputs.udid }}" build/Build/Products/Debug-iphonesimulator/FlightLab.app
       - name: Scripted Duo stand-in, folds mid-flight and mid-replay
-        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" duo 330 artifacts
+        run: ci/demo.sh "${{ steps.sim.outputs.udid }}" "$BUNDLE_ID" duo 480 artifacts
       - name: The same flight and replay kept going across every fold
         run: |
           cat artifacts/duo/demo-events.txt
