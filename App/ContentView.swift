@@ -181,8 +181,9 @@ struct ContentView: View {
             dropButton
             if model.mission == .drop && model.nextWind != 0 {
                 VStack {
+                    // Under the distance and height readout.
                     WindBadge(windX: model.nextWind)
-                        .padding(.top, isCompact ? 8 : 20)
+                        .padding(.top, isCompact ? 58 : 70)
                     Spacer()
                 }
                 .allowsHitTesting(false)

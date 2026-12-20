@@ -510,14 +510,6 @@ final class GameModel {
         bombStage = number
     }
 
-    /// CI: opens every stage, without touching the saved progress.
-    func unlockAllStagesForDemo() {
-        guard demo != nil else { return }
-        for n in 1 ..< BombStage.count where !stageProgress.isUnlocked(n + 1) {
-            stageProgress.record(stage: n, stars: 1)
-        }
-    }
-
     func openReplay() {
         guard case .ended = phase, scene.recordingDuration > 0 else { return }
         scene.enterReplay()

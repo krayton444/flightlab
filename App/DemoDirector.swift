@@ -480,6 +480,11 @@ final class DemoDirector {
             // rattles the plane; a steeper push with no drop flies into the
             // shed. Stage 2 from the 50 m cliff at 121 m; stage 3 with a
             // 4 m/s tailwind at 107 m; stage 4 the truck at 225 m.
+            // Wait for the end card's screenshot before moving on: on a busy
+            // runner it can come in many seconds late.
+            let afterEndShot = { (seconds: Double) in { (d: DemoDirector) -> Bool in
+                afterEnd(seconds)(d) && (d.lastEventShot || d.sinceLastStep >= longestShotWait)
+            } }
             let past = { (x: Double) in { (d: DemoDirector) -> Bool in (d.model?.scene.state.x ?? 0) >= x } }
             let boom = { (t: Double) in { (d: DemoDirector) -> Bool in
                 guard let scene = d.model?.scene, scene.bombExploded else { return false }
@@ -496,9 +501,8 @@ final class DemoDirector {
             }
             let fly = { (stage: Int, title: String, pilot: Autopilot, dropAt: Double?) -> [Step] in
                 var steps = [
-                    Step(name: "stage \(stage) \(title) planning", isReady: afterEnd(5)) { d in
+                    Step(name: "stage \(stage) \(title) planning", isReady: afterEndShot(5)) { d in
                         d.model?.plan()
-                        d.model?.unlockAllStagesForDemo()
                         d.model?.bombStage = stage
                         if stage == 3 { d.model?.setWind(tailwind: true) }
                     },
@@ -525,13 +529,13 @@ final class DemoDirector {
                 Step(name: "stage 1 let go", isReady: past(131)) { $0.model?.dropBomb() },
                 Step(name: "stage 1 direct hit", isReady: boom(0.5)) { d in d.model?.scene.demoHold = 6 },
                 Step(name: "stage 1 end card, stage 2 open", isReady: afterEnd(1.5)) { d in log(d) },
-                Step(name: "stage 2 open on the planning screen", isReady: afterEnd(5)) { $0.model?.plan() },
+                Step(name: "stage 2 open on the planning screen", isReady: afterEndShot(5)) { $0.model?.plan() },
                 Step(name: "", isReady: waitForShot(3)) { d in
                     d.model?.launch(autopilot: Autopilot([(2, 7, -0.5), (7, 60, 0.6)]))
                 },
                 Step(name: "stage 1 flew into the shed", isReady: boom(0.4)) { d in d.model?.scene.demoHold = 6 },
                 Step(name: "stage 1 flew into the shed end card", isReady: afterEnd(1.5)) { d in log(d) },
-                Step(name: "", isReady: afterEnd(5)) { $0.model?.plan() },
+                Step(name: "", isReady: afterEndShot(5)) { $0.model?.plan() },
                 Step(name: "", isReady: wait(2)) { d in
                     d.model?.launch(autopilot: Autopilot([(3, 7, -0.5), (7, 60, 0.6)]))
                 },
@@ -542,7 +546,7 @@ final class DemoDirector {
             steps += fly(2, "high cliff", Autopilot([]), 121)
             steps += fly(3, "tailwind", Autopilot([]), 107)
             steps += fly(4, "truck", Autopilot([]), 225)
-            steps.append(Step(name: "truck replay, the bang", isReady: afterEnd(5)) { d in
+            steps.append(Step(name: "truck replay, the bang", isReady: afterEndShot(5)) { d in
                 guard let m = d.model else { return }
                 m.openReplay()
                 m.isReplayPlaying = false
