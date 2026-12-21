@@ -87,6 +87,10 @@ final class GameModel {
     var mission: Mission = .distance {
         didSet {
             guard mission != oldValue else { return }
+            // Another goal can start from another cliff: last time's line
+            // would hang in the air.
+            lastFlownPath = []
+            for i in seats.indices { seats[i].lastFlownPath = [] }
             scene.setMission(mission)
             refreshGhosts()
             if demo == nil { UserDefaults.standard.set(mission.rawValue, forKey: Self.missionKey) }
@@ -241,8 +245,10 @@ final class GameModel {
             if let raw = UserDefaults.standard.string(forKey: Self.missionKey),
                let saved = Mission(rawValue: raw) {
                 mission = saved
-            } else {
-                // The bomb run is the main game now: a new player starts there.
+            } else if UserDefaults.standard.object(forKey: Self.bestKey) == nil,
+                      UserDefaults.standard.object(forKey: Self.planeKey) == nil {
+                // The bomb run is the main game now: a new player starts
+                // there. Someone who has played before keeps Fly far.
                 mission = .drop
             }
             if let data = UserDefaults.standard.data(forKey: Self.progressKey),
@@ -259,7 +265,8 @@ final class GameModel {
                 ballast = min(max(saved, Catalog.ballastRange.lowerBound), Catalog.ballastRange.upperBound)
             }
         }
-        // Observers don't run in init: put the plane in the scene by hand.
+        // Observers may or may not have run for what init set (they do under
+        // @Observable): put the plane in the scene by hand either way.
         scene.setPlane(plane, ballast: ballast)
         scene.setMission(mission)
         pickWind()
@@ -496,7 +503,9 @@ final class GameModel {
                 : "The bomb never left the plane"
             missionDetail = ""
         }
-        if let opened = stageProgress.record(stage: stage.number, stars: lastStars) {
+        // Stages open for him: in a group game only player 1's stars count.
+        let counts = !match.isMultiplayer || match.current == 0
+        if counts, let opened = stageProgress.record(stage: stage.number, stars: lastStars) {
             let news = "Stage \(opened) is open: \(BombStage.number(opened).title)!"
             missionNote = missionNote.isEmpty ? news : missionNote + "\n" + news
         }

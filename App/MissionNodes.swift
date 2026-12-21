@@ -84,7 +84,7 @@ final class MissionMarkers: SKNode {
 
     private func buildTarget() {
         if stage.hasWind {
-            for (x, y) in [(-2.5, stage.cliffHeight), (stage.targetStartX - 25, 0)] {
+            for (x, y) in [(-2.5, stage.cliffHeight), (stage.targetStartX - 14, 0)] {
                 let sock = WindsockNode()
                 sock.position = Units.point(x: x, y: y)
                 addChild(sock)

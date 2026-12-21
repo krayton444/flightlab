@@ -91,17 +91,36 @@ struct ContentView: View {
         }
     }
 
+    /// A phone on its side: the Drop controls go in the bottom-left corner.
+    private var dropOnLeft: Bool { verticalSizeClass == .compact }
+
     /// On a bomb run, the button that lets the bomb go.
     @ViewBuilder
     private var dropButton: some View {
         if model.mission == .drop && !model.bombDropped && !model.flewIntoTarget {
-            VStack {
+            // Upright and on an iPad they sit in the middle of the bottom
+            // edge, and the aiming view keeps the grass above them. On a
+            // phone on its side the screen is too short for that, so they go
+            // in the bottom-left corner, behind the plane: the target is
+            // always ahead of it.
+            VStack(alignment: dropOnLeft ? .leading : .center) {
                 Spacer()
-                BigButton(title: "Drop", systemImage: "flame.fill", colour: .red) {
-                    model.dropBomb()
+                VStack(spacing: 8) {
+                    // On a windy stage, which way it blows, just above the
+                    // button: clear of the meters and the readout.
+                    if model.nextWind != 0 {
+                        WindBadge(windX: model.nextWind)
+                            .allowsHitTesting(false)
+                    }
+                    BigButton(title: "Drop", systemImage: "flame.fill", colour: .red) {
+                        model.dropBomb()
+                    }
                 }
+                .reportFrame { model.scene.dropControlsFrame = $0 }
                 .padding(.bottom, isCompact ? 20 : 40)
+                .padding(.leading, dropOnLeft ? 20 : 0)
             }
+            .frame(maxWidth: .infinity, alignment: dropOnLeft ? .leading : .center)
             .transition(.opacity)
         }
     }
@@ -179,15 +198,6 @@ struct ContentView: View {
             .animation(.easeOut(duration: 0.2), value: model.showingBuilder)
         case .flying:
             dropButton
-            if model.mission == .drop && model.nextWind != 0 {
-                VStack {
-                    // Under the distance and height readout.
-                    WindBadge(windX: model.nextWind)
-                        .padding(.top, isCompact ? 58 : 70)
-                    Spacer()
-                }
-                .allowsHitTesting(false)
-            }
         case .ended(let outcome):
             EndCard(model: model, outcome: outcome)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))

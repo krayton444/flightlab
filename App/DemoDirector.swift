@@ -500,7 +500,7 @@ final class DemoDirector {
                       m.missionResult as NSString, m.missionDetail as NSString, m.missionNote as NSString)
             }
             let fly = { (stage: Int, title: String, pilot: Autopilot, dropAt: Double?) -> [Step] in
-                var steps = [
+                var steps: [Step] = [
                     Step(name: "stage \(stage) \(title) planning", isReady: afterEndShot(5)) { d in
                         d.model?.plan()
                         d.model?.bombStage = stage
@@ -508,7 +508,24 @@ final class DemoDirector {
                     },
                     Step(name: "", isReady: waitForShot(3)) { $0.model?.launch(autopilot: pilot) }
                 ]
+                if stage == 3 {
+                    // A headwind, then a trip to Fly far and back: the
+                    // rebuilt windsocks must still point into his face.
+                    steps.insert(Step(name: "stage 3 headwind after a goal switch", isReady: waitForShot(3)) { d in
+                        d.model?.setWind(tailwind: false)
+                        d.model?.mission = .distance
+                        d.model?.mission = .drop
+                    }, at: 1)
+                    steps.insert(Step(name: "stage 3 tailwind again", isReady: waitForShot(3)) { d in
+                        d.model?.setWind(tailwind: true)
+                    }, at: 2)
+                }
                 if let x = dropAt {
+                    // A moment before the drop: the aiming view, held for
+                    // its screenshot.
+                    steps.append(Step(name: "stage \(stage) lining up", isReady: past(x - 4)) { d in
+                        d.model?.scene.demoHold = 5
+                    })
                     steps.append(Step(name: "stage \(stage) let go", isReady: past(x)) { $0.model?.dropBomb() })
                     steps.append(Step(name: "stage \(stage) bomb falling", isReady: wait(0.9)) { d in
                         d.model?.scene.demoHold = 6

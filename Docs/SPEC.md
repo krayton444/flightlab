@@ -191,7 +191,25 @@ Fly far and the strip landing stay as free play in the goal menu.
    bounces and scorches it, two blow its box off, three flip it.
 
 Stars on a stage open the next; best stars per stage are kept on the
-device. Two rules the owner asked for:
+device (in a group game, player 1's stars).
+
+Aiming view (Dec 20): once the target is within 90 m ahead and the bomb is
+still on, the live camera pulls back (up to 15x) to frame the plane and
+the target together. Upright and on an iPad, the grass sits just above the
+Drop button and the wind badge in the middle of the bottom edge. On a phone
+on its side the screen is too short for that, so the Drop controls move to
+the bottom-left corner, behind the plane, and the grass goes down to the
+edge; the target is always ahead of the plane, so it never passes behind
+them. The plane stays clear of the meters, either under them near the left
+edge or beside them, whichever needs the closer zoom to fit the plane and
+the target (at the zoom limit, the one that comes nearest); a change
+between the two glides rather than jumps. The plane is drawn up to three times its size
+out there. On an upright phone that fits
+the stage 3 tailwind lead (about 45 m). Where the target still doesn't fit,
+a red arrow at the screen's edge points to it with how far ahead it is
+("Truck 120 ft"); it goes once the whole target is on screen, clear of the
+Drop controls, or behind him.
+The wind badge sits just above the Drop button. Two rules the owner asked for:
 
 - **Flying into the target doesn't count.** The plane (and its bomb, if
   still on) blows up where it hits, the target only rocks, and the end card

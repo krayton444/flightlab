@@ -264,3 +264,60 @@ final class SootPuffNode: SKNode {
         }
     }
 }
+
+/// While the target is off screen on a bomb run: a red arrow at the edge
+/// pointing to it, and how far ahead it is ("Shed 180 ft"). Screen space.
+@MainActor
+final class TargetPointerNode: SKNode {
+    private let arrow = SKShapeNode()
+    private let label = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private let plate = SKShapeNode()
+    private var shownText = ""
+
+    override init() {
+        super.init()
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 22, y: 0))
+        path.addLine(to: CGPoint(x: -6, y: 13))
+        path.addLine(to: CGPoint(x: 0, y: 0))
+        path.addLine(to: CGPoint(x: -6, y: -13))
+        path.closeSubpath()
+        arrow.path = path
+        arrow.fillColor = SKColor(red: 0.90, green: 0.18, blue: 0.14, alpha: 1)
+        arrow.strokeColor = .white
+        arrow.lineWidth = 2
+        addChild(arrow)
+        plate.fillColor = SKColor(white: 0, alpha: 0.45)
+        plate.strokeColor = .clear
+        addChild(plate)
+        label.fontSize = 15
+        label.fontColor = .white
+        label.verticalAlignmentMode = .center
+        label.horizontalAlignmentMode = .center
+        label.zPosition = 1
+        addChild(label)
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    /// Turns the arrow toward the target and sets the words beside it, on
+    /// the side away from the arrow so they stay on screen.
+    func point(angle: CGFloat, name: String, feetAhead: Double) {
+        arrow.zRotation = angle
+        let feet = max(0, Int((feetAhead / 10).rounded() * 10))
+        let text = "\(name.prefix(1).uppercased())\(name.dropFirst()) \(feet.formatted()) ft"
+        if text != shownText {
+            shownText = text
+            label.text = text
+            let w = label.frame.width + 16
+            plate.path = CGPath(roundedRect: CGRect(x: -w / 2, y: -13, width: w, height: 26),
+                                cornerWidth: 13, cornerHeight: 13, transform: nil)
+        }
+        let w = label.frame.width + 16
+        let offset = CGPoint(x: -cos(angle) * (w / 2 + 26), y: -sin(angle) * 34)
+        label.position = offset
+        plate.position = offset
+    }
+}
