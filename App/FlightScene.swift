@@ -1514,7 +1514,8 @@ final class FlightScene: SKScene {
         let tx = targetX(at: simTime)
         let world = CGPoint(x: Units.points(tx), y: Units.points(stage.height / 2))
         let p = CGPoint(x: (world.x - cameraNode.position.x) / scale, y: (world.y - cameraNode.position.y) / scale)
-        let left = -size.width / 2 + safeInsets.left + 46, right = size.width / 2 - safeInsets.right - 46
+        // Clear of the pitch slider down the right side.
+        let left = -size.width / 2 + safeInsets.left + 46, right = size.width / 2 - safeInsets.right - 120
         let bottom = -size.height / 2 + aimBottomReserve + 10, top = size.height / 2 - safeInsets.top - 46
         let inView = p.x > left - 30 && p.x < right + 30 && p.y > bottom - 30 && p.y < top + 30
         targetPointer.isHidden = inView
