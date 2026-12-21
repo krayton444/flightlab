@@ -1226,6 +1226,11 @@ final class FlightScene: SKScene {
         let position = Units.point(x: shownState.x, y: max(shownState.y, 0))
         aircraft.position = position
         aircraft.zRotation = CGFloat(shownState.pitch)
+        // Pulled far back on a bomb run, the plane is drawn larger so it's
+        // still easy to see, as the falling bomb is. Up to twice its size at
+        // the widest aiming view; the flight itself doesn't change.
+        let boost = mission == .drop && !isReplaying ? max(1, cameraNode.xScale * 0.2) : 1
+        if abs(aircraft.xScale - boost) > 0.01 { aircraft.setScale(boost) }
         aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
         updateStallStreaks(diagnostics: shownDiagnostics, state: shownState)
         updateSmoke()
