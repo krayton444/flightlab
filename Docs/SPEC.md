@@ -195,7 +195,8 @@ device (in a group game, player 1's stars).
 
 Aiming view (Dec 20): once the target is within 90 m ahead and the bomb is
 still on, the live camera pulls back (up to 10x) to frame the plane and
-the target together, the grass just above the Drop button. Where it can't
+the target together, the grass near the bottom so the plane rides below
+the meters, and draws the plane up to twice its size out there. Where it can't
 fit both, such as a sideways phone high up, it keeps the plane in view and
 a red arrow at the screen's edge points to the target with how far ahead
 it is ("Truck 120 ft"). The wind badge sits just above the Drop button. Two rules the owner asked for:

@@ -1476,13 +1476,17 @@ final class FlightScene: SKScene {
                       width: Units.points(maxX - minX), height: Units.points(top + 1))
     }
 
-    /// Room on screen for the aiming view: inside the safe area, above the
-    /// Drop button.
+    /// Room the pointer keeps clear at the bottom: the Drop button and the
+    /// wind badge.
     private var aimBottomReserve: CGFloat { safeInsets.bottom + 150 }
+    /// How high the grass sits in the aiming view. Low, so the plane rides
+    /// below the meters in the top corner; the Drop button covers only the
+    /// middle of the bottom edge, and the target comes in from the right.
+    private var aimGroundReserve: CGFloat { safeInsets.bottom + 40 }
 
     private func aimZoom(_ box: CGRect) -> CGFloat {
         let w = max(size.width - safeInsets.left - safeInsets.right - 40, 1)
-        let h = max(size.height - safeInsets.top - aimBottomReserve - 30, 1)
+        let h = max(size.height - safeInsets.top - aimGroundReserve - 30, 1)
         return min(Self.aimMaxZoom, max(1, box.width / w, box.height / h))
     }
 
@@ -1492,9 +1496,8 @@ final class FlightScene: SKScene {
         let halfW = size.width / 2 * scale, halfH = size.height / 2 * scale
         let planeX = Units.points(state.x)
         let x = min(box.midX, planeX + halfW * 0.72)
-        // The grass just above the Drop button, unless that puts the plane
-        // off the top.
-        let groundUp = halfH - aimBottomReserve * scale
+        // The grass near the bottom, unless that puts the plane off the top.
+        let groundUp = halfH - aimGroundReserve * scale
         let planeTop = Units.points(state.y + 2)
         let keepPlane = planeTop - halfH + (safeInsets.top + 30) * scale
         return CGPoint(x: x, y: max(groundUp, keepPlane))
