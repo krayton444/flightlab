@@ -1210,6 +1210,7 @@ final class FlightScene: SKScene {
 
     private func render() {
         if isPlanning && !planNode.isHidden {
+            if aircraft.xScale != 1 { aircraft.setScale(1) }
             aircraft.position = Units.point(x: state.x, y: state.y)
             aircraft.zRotation = CGFloat(state.pitch)
             updateShadow(x: state.x, altitude: state.y, hidden: false)
