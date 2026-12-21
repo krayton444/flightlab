@@ -95,17 +95,22 @@ struct ContentView: View {
     @ViewBuilder
     private var dropButton: some View {
         if model.mission == .drop && !model.bombDropped && !model.flewIntoTarget {
-            VStack(spacing: 8) {
+            VStack {
                 Spacer()
-                // On a windy stage, which way it blows, just above the
-                // button: clear of the meters and the readout.
-                if model.nextWind != 0 {
-                    WindBadge(windX: model.nextWind)
-                        .allowsHitTesting(false)
+                VStack(spacing: 8) {
+                    // On a windy stage, which way it blows, just above the
+                    // button: clear of the meters and the readout.
+                    if model.nextWind != 0 {
+                        WindBadge(windX: model.nextWind)
+                            .allowsHitTesting(false)
+                    }
+                    BigButton(title: "Drop", systemImage: "flame.fill", colour: .red) {
+                        model.dropBomb()
+                    }
                 }
-                BigButton(title: "Drop", systemImage: "flame.fill", colour: .red) {
-                    model.dropBomb()
-                }
+                // The aiming view keeps the grass above these.
+                .reportFrame { model.scene.dropControlsFrame = $0 }
+                .onDisappear { model.scene.dropControlsFrame = nil }
                 .padding(.bottom, isCompact ? 20 : 40)
             }
             .transition(.opacity)

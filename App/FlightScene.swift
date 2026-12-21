@@ -1228,8 +1228,8 @@ final class FlightScene: SKScene {
         aircraft.position = position
         aircraft.zRotation = CGFloat(shownState.pitch)
         // Pulled far back on a bomb run, the plane is drawn larger so it's
-        // still easy to see, as the falling bomb is. Up to twice its size at
-        // the widest aiming view; the flight itself doesn't change.
+        // still easy to see, as the falling bomb is. Up to three times its
+        // size at the widest aiming view; the flight itself doesn't change.
         let boost = mission == .drop && !isReplaying ? 1 + (max(1, cameraNode.xScale * 0.2) - 1) * aimBlend : 1
         if abs(aircraft.xScale - boost) > 0.01 { aircraft.setScale(boost) }
         aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
@@ -1272,10 +1272,22 @@ final class FlightScene: SKScene {
         replayOverlay.isHidden = !isReplaying || showDebris || onBomb
 
         // Lining up a drop: the layout that fits the plane and the target,
-        // eased in and out whichever way the camera is going.
+        // eased in and out whichever way the camera is going. A change of
+        // layout eases too, so the plane glides to its new place on screen
+        // rather than jumping there.
         let aim = aimTarget
-        if let aim { aimFrame = aimLayout(aim) }
-        aimBlend += ((aim != nil ? 1 : 0) - aimBlend) * CGFloat(min(1, frameDT / 0.6))
+        let ease = CGFloat(min(1, frameDT / 0.6))
+        if let aim {
+            let goal = aimLayout(aim)
+            if aimBlend < 0.01 {
+                aimFrame = goal
+            } else {
+                aimFrame.zoom = goal.zoom
+                aimFrame.planeLeft += (goal.planeLeft - aimFrame.planeLeft) * ease
+                aimFrame.topLimit += (goal.topLimit - aimFrame.topLimit) * ease
+            }
+        }
+        aimBlend += ((aim != nil ? 1 : 0) - aimBlend) * ease
         if isReplaying && !cameraNode.hasActions() {
             let zoom = replayZoom
             if onBomb, let drop = bombDrop {
@@ -1305,7 +1317,7 @@ final class FlightScene: SKScene {
             var target = targetLiveZoom(altitude: altitude)
             if showBoom { target = max(target, boomWidthZoom) }
             // Lining up a drop: wide enough for the plane and the target.
-            if aimTarget != nil { target = max(target, aimFrame.zoom) }
+            if aim != nil { target = max(target, aimFrame.zoom) }
             liveZoom += (target - liveZoom) * CGFloat(min(1, frameDT / Self.liveZoomLag))
             cameraNode.setScale(liveZoom)
         }
@@ -1489,7 +1501,16 @@ final class FlightScene: SKScene {
     /// target comes in from the right.
     /// On a phone on its side height is short, so the grass goes right down
     /// to the edge there.
-    private var aimGroundReserve: CGFloat { safeInsets.bottom + (size.width > size.height ? 10 : 40) }
+    private var aimGroundReserve: CGFloat {
+        guard size.height > size.width else { return safeInsets.bottom + 10 }
+        // Upright, the grass sits just above the Drop button and the wind
+        // badge, so the target never stands behind them.
+        guard let controls = dropControlsFrame else { return safeInsets.bottom + 120 }
+        return size.height - controls.minY + 8
+    }
+    /// The Drop button and the wind badge above it, in view coordinates,
+    /// while they're up.
+    var dropControlsFrame: CGRect?
 
     /// The plane has to stay clear of the meters in the top left. Either it
     /// rides under them near the left edge (an upright phone, an iPad) or
@@ -1531,7 +1552,8 @@ final class FlightScene: SKScene {
     /// The pointer at the edge of the screen while the target is out of
     /// view, with how far ahead it is.
     private func updateTargetPointer() {
-        guard mission == .drop, isRunning, !isReplaying, !bombExploded, !planeDown else {
+        // Only while he's lining up: once the bomb is away the camera follows it.
+        guard mission == .drop, isRunning, !isReplaying, bombDrop == nil, !bombExploded, !planeDown else {
             targetPointer.isHidden = true
             return
         }

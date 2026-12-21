@@ -521,6 +521,11 @@ final class DemoDirector {
                     }, at: 2)
                 }
                 if let x = dropAt {
+                    // A moment before the drop: the aiming view, held for
+                    // its screenshot.
+                    steps.append(Step(name: "stage \(stage) lining up", isReady: past(x - 4)) { d in
+                        d.model?.scene.demoHold = 5
+                    })
                     steps.append(Step(name: "stage \(stage) let go", isReady: past(x)) { $0.model?.dropBomb() })
                     steps.append(Step(name: "stage \(stage) bomb falling", isReady: wait(0.9)) { d in
                         d.model?.scene.demoHold = 6
