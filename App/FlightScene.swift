@@ -1487,7 +1487,9 @@ final class FlightScene: SKScene {
     /// How high the grass sits in the aiming view, from the bottom. Low: the
     /// Drop button covers only the middle of the bottom edge, and the
     /// target comes in from the right.
-    private var aimGroundReserve: CGFloat { safeInsets.bottom + 40 }
+    /// On a phone on its side height is short, so the grass goes right down
+    /// to the edge there.
+    private var aimGroundReserve: CGFloat { safeInsets.bottom + (size.width > size.height ? 10 : 40) }
 
     /// The plane has to stay clear of the meters in the top left. Either it
     /// rides under them near the left edge (an upright phone, an iPad) or
