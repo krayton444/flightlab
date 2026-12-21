@@ -100,13 +100,13 @@ final class FlightScene: SKScene {
     /// How far the live camera has eased into the aiming view (0 to 1), and
     /// the box it frames: the plane and the target, world points.
     private var aimBlend: CGFloat = 0
-    private var aimFrame: CGRect = .zero
+    private var aimFrame = AimLayout(zoom: 1, planeLeft: 40, topLimit: 30)
     /// The aiming view starts when the target is this close ahead, metres.
     static let aimRange = 90.0
-    /// How far back the aiming view may pull: far enough to see a 40 m
-    /// lead on an upright phone. The plane is small out there, but he's
-    /// aiming.
-    static let aimMaxZoom: CGFloat = 10
+    /// How far back the aiming view may pull: far enough to see the stage 3
+    /// tailwind lead (about 45 m) on an upright phone. Further out than the
+    /// flying limits above, so the plane is drawn larger out there.
+    static let aimMaxZoom: CGFloat = 15
     private var cliffNode: SKNode?
     private var drawnCliffTop = 0.0
     /// Top of the cliff for this throw: a bomb-run stage may stand on a
@@ -1230,7 +1230,7 @@ final class FlightScene: SKScene {
         // Pulled far back on a bomb run, the plane is drawn larger so it's
         // still easy to see, as the falling bomb is. Up to twice its size at
         // the widest aiming view; the flight itself doesn't change.
-        let boost = mission == .drop && !isReplaying ? max(1, cameraNode.xScale * 0.2) : 1
+        let boost = mission == .drop && !isReplaying ? 1 + (max(1, cameraNode.xScale * 0.2) - 1) * aimBlend : 1
         if abs(aircraft.xScale - boost) > 0.01 { aircraft.setScale(boost) }
         aircraft.update(elevator: shownElevator, diagnostics: shownDiagnostics)
         updateStallStreaks(diagnostics: shownDiagnostics, state: shownState)
@@ -1271,6 +1271,11 @@ final class FlightScene: SKScene {
         // On a bomb run they go once the camera leaves the glider for the bomb.
         replayOverlay.isHidden = !isReplaying || showDebris || onBomb
 
+        // Lining up a drop: the layout that fits the plane and the target,
+        // eased in and out whichever way the camera is going.
+        let aim = aimTarget
+        if let aim { aimFrame = aimLayout(aim) }
+        aimBlend += ((aim != nil ? 1 : 0) - aimBlend) * CGFloat(min(1, frameDT / 0.6))
         if isReplaying && !cameraNode.hasActions() {
             let zoom = replayZoom
             if onBomb, let drop = bombDrop {
@@ -1300,12 +1305,7 @@ final class FlightScene: SKScene {
             var target = targetLiveZoom(altitude: altitude)
             if showBoom { target = max(target, boomWidthZoom) }
             // Lining up a drop: wide enough for the plane and the target.
-            let box = aimBox
-            aimBlend += ((box != nil ? 1 : 0) - aimBlend) * CGFloat(min(1, frameDT / 0.6))
-            if let box {
-                aimFrame = box
-                target = max(target, aimZoom(box))
-            }
+            if aimTarget != nil { target = max(target, aimFrame.zoom) }
             liveZoom += (target - liveZoom) * CGFloat(min(1, frameDT / Self.liveZoomLag))
             cameraNode.setScale(liveZoom)
         }
@@ -1459,48 +1459,71 @@ final class FlightScene: SKScene {
 
     // MARK: - Aiming view
 
-    /// While he lines up a drop: the plane and the target in one box, world
-    /// points, from the grass up to just above the plane. Nil when there's
-    /// nothing to aim at: not a bomb run, the bomb gone, or the target far
-    /// off or behind.
-    private var aimBox: CGRect? {
+    /// While he lines up a drop, what the camera has to show: the plane and
+    /// the target, metres. Nil when there's nothing to aim at: not a bomb
+    /// run, the bomb gone, or the target far off or behind.
+    private var aimTarget: (planeX: Double, planeY: Double, farX: Double)? {
         guard mission == .drop, isRunning, !isReplaying, bombDrop == nil, !bombExploded, !planeDown else {
             return nil
         }
         let tx = targetX(at: simTime)
         let ahead = tx - state.x
         guard ahead > -stage.halfWidth, ahead < Self.aimRange else { return nil }
-        let minX = state.x - 4, maxX = tx + stage.halfWidth + 5
-        let top = max(state.y, stage.height) + 3
-        return CGRect(x: Units.points(minX), y: Units.points(-1),
-                      width: Units.points(maxX - minX), height: Units.points(top + 1))
+        return (state.x, max(state.y, stage.height), tx + stage.halfWidth + 2)
+    }
+
+    /// How the aiming view is laid out on screen: where the plane sits
+    /// (view points from the left edge, and the highest it may ride) and
+    /// the zoom that fits the target in beside it.
+    struct AimLayout {
+        var zoom: CGFloat
+        var planeLeft: CGFloat
+        var topLimit: CGFloat
     }
 
     /// Room the pointer keeps clear at the bottom: the Drop button and the
     /// wind badge.
     private var aimBottomReserve: CGFloat { safeInsets.bottom + 150 }
-    /// How high the grass sits in the aiming view. Low, so the plane rides
-    /// below the meters in the top corner; the Drop button covers only the
-    /// middle of the bottom edge, and the target comes in from the right.
+    /// How high the grass sits in the aiming view, from the bottom. Low: the
+    /// Drop button covers only the middle of the bottom edge, and the
+    /// target comes in from the right.
     private var aimGroundReserve: CGFloat { safeInsets.bottom + 40 }
 
-    private func aimZoom(_ box: CGRect) -> CGFloat {
-        let w = max(size.width - safeInsets.left - safeInsets.right - 40, 1)
-        let h = max(size.height - safeInsets.top - aimGroundReserve - 30, 1)
-        return min(Self.aimMaxZoom, max(1, box.width / w, box.height / h))
+    /// The plane has to stay clear of the meters in the top left. Either it
+    /// rides under them near the left edge (an upright phone, an iPad) or
+    /// beside them and as high as it likes (a phone on its side, where the
+    /// meters run down the left). Whichever fits the target in at the closer
+    /// zoom wins, so the plane is as big as it can be.
+    private func aimLayout(_ aim: (planeX: Double, planeY: Double, farX: Double)) -> AimLayout {
+        let meters = hud.leftBlock
+        let groundY = size.height - aimGroundReserve
+        let right = size.width - safeInsets.right - 20
+        let needW = Units.points(max(aim.farX - aim.planeX, 1))
+        let needH = Units.points(aim.planeY + 2)
+        let candidates = [
+            AimLayout(zoom: 0, planeLeft: safeInsets.left + 40, topLimit: meters.maxY + 24),
+            AimLayout(zoom: 0, planeLeft: max(safeInsets.left + 40, meters.maxX + 30), topLimit: safeInsets.top + 30)
+        ]
+        var best: AimLayout?
+        for var c in candidates {
+            let w = right - c.planeLeft, h = groundY - c.topLimit
+            guard w > 60, h > 60 else { continue }
+            c.zoom = min(Self.aimMaxZoom, max(1, needW / w, needH / h))
+            if best == nil || c.zoom < best!.zoom - 0.01 { best = c }
+        }
+        return best ?? AimLayout(zoom: Self.aimMaxZoom, planeLeft: right * 0.15, topLimit: safeInsets.top + 30)
     }
 
-    /// Where the camera sits to frame the box. When it doesn't all fit, the
-    /// plane stays in view: near the left edge, and below the top.
-    private func aimPosition(_ box: CGRect, scale: CGFloat) -> CGPoint {
-        let halfW = size.width / 2 * scale, halfH = size.height / 2 * scale
+    /// Where the camera sits for that layout at this zoom: the plane at its
+    /// place on the left, the grass near the bottom, unless that would lift
+    /// the plane above its limit; then the plane wins and the grass drops.
+    private func aimPosition(_ layout: AimLayout, scale: CGFloat) -> CGPoint {
         let planeX = Units.points(state.x)
-        let x = min(box.midX, planeX + halfW * 0.72)
-        // The grass near the bottom, unless that puts the plane off the top.
-        let groundUp = halfH - aimGroundReserve * scale
-        let planeTop = Units.points(state.y + 2)
-        let keepPlane = planeTop - halfH + (safeInsets.top + 30) * scale
-        return CGPoint(x: x, y: max(groundUp, keepPlane))
+        let x = planeX - (layout.planeLeft - size.width / 2) * scale
+        let groundBased = ((size.height - aimGroundReserve) - size.height / 2) * scale
+        let planeTop = Units.points(state.y + 1)
+        let planeBased = planeTop - (size.height / 2 - layout.topLimit) * scale
+        return CGPoint(x: x, y: max(groundBased, planeBased))
     }
 
     /// The pointer at the edge of the screen while the target is out of
@@ -1512,14 +1535,24 @@ final class FlightScene: SKScene {
         }
         let scale = cameraNode.xScale
         let tx = targetX(at: simTime)
+        // Once he's past it, there's nothing ahead to point at.
+        guard tx - state.x > -stage.halfWidth else {
+            targetPointer.isHidden = true
+            return
+        }
         let world = CGPoint(x: Units.points(tx), y: Units.points(stage.height / 2))
         let p = CGPoint(x: (world.x - cameraNode.position.x) / scale, y: (world.y - cameraNode.position.y) / scale)
-        // Clear of the pitch slider down the right side.
-        let left = -size.width / 2 + safeInsets.left + 46, right = size.width / 2 - safeInsets.right - 120
-        let bottom = -size.height / 2 + aimBottomReserve + 10, top = size.height / 2 - safeInsets.top - 46
-        let inView = p.x > left - 30 && p.x < right + 30 && p.y > bottom - 30 && p.y < top + 30
+        // On screen: anywhere in the safe area counts as in view.
+        let edgeL = -size.width / 2 + safeInsets.left, edgeR = size.width / 2 - safeInsets.right
+        let edgeB = -size.height / 2 + safeInsets.bottom, edgeT = size.height / 2 - safeInsets.top
+        let inView = p.x > edgeL + 10 && p.x < edgeR - 10 && p.y > edgeB + 10 && p.y < edgeT - 10
         targetPointer.isHidden = inView
         guard !inView else { return }
+        // Where the pointer may sit: clear of the pitch slider down the
+        // right side (with room for the arrow's tip), and above the Drop
+        // button and the wind badge.
+        let left = edgeL + 46, right = edgeR - 150
+        let bottom = -size.height / 2 + aimBottomReserve + 10, top = edgeT - 46
         let clamped = CGPoint(x: min(max(p.x, left), right), y: min(max(p.y, bottom), top))
         targetPointer.position = clamped
         targetPointer.point(angle: atan2(p.y - clamped.y, p.x - clamped.x),

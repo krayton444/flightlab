@@ -194,12 +194,15 @@ Stars on a stage open the next; best stars per stage are kept on the
 device (in a group game, player 1's stars).
 
 Aiming view (Dec 20): once the target is within 90 m ahead and the bomb is
-still on, the live camera pulls back (up to 10x) to frame the plane and
-the target together, the grass near the bottom so the plane rides below
-the meters, and draws the plane up to twice its size out there. Where it can't
-fit both, such as a sideways phone high up, it keeps the plane in view and
-a red arrow at the screen's edge points to the target with how far ahead
-it is ("Truck 120 ft"). The wind badge sits just above the Drop button. Two rules the owner asked for:
+still on, the live camera pulls back (up to 15x) to frame the plane and
+the target together, the grass near the bottom. The plane stays clear of
+the meters: under them near the left edge (upright phone, iPad) or beside
+them (a phone on its side), whichever fits the target in closer, and it is
+drawn up to three times its size out there. On an upright phone that fits
+the stage 3 tailwind lead (about 45 m). Where the target still doesn't fit,
+a red arrow at the screen's edge points to it with how far ahead it is
+("Truck 120 ft"); it goes once the target is on screen or behind him.
+The wind badge sits just above the Drop button. Two rules the owner asked for:
 
 - **Flying into the target doesn't count.** The plane (and its bomb, if
   still on) blows up where it hits, the target only rocks, and the end card
