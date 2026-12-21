@@ -90,6 +90,7 @@ final class GameModel {
             // Another goal can start from another cliff: last time's line
             // would hang in the air.
             lastFlownPath = []
+            for i in seats.indices { seats[i].lastFlownPath = [] }
             scene.setMission(mission)
             refreshGhosts()
             if demo == nil { UserDefaults.standard.set(mission.rawValue, forKey: Self.missionKey) }

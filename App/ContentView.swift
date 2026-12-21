@@ -91,11 +91,19 @@ struct ContentView: View {
         }
     }
 
+    /// A phone on its side: the Drop controls go in the bottom-left corner.
+    private var dropOnLeft: Bool { verticalSizeClass == .compact }
+
     /// On a bomb run, the button that lets the bomb go.
     @ViewBuilder
     private var dropButton: some View {
         if model.mission == .drop && !model.bombDropped && !model.flewIntoTarget {
-            VStack {
+            // Upright and on an iPad they sit in the middle of the bottom
+            // edge, and the aiming view keeps the grass above them. On a
+            // phone on its side the screen is too short for that, so they go
+            // in the bottom-left corner, behind the plane: the target is
+            // always ahead of it.
+            VStack(alignment: dropOnLeft ? .leading : .center) {
                 Spacer()
                 VStack(spacing: 8) {
                     // On a windy stage, which way it blows, just above the
@@ -108,11 +116,11 @@ struct ContentView: View {
                         model.dropBomb()
                     }
                 }
-                // The aiming view keeps the grass above these.
                 .reportFrame { model.scene.dropControlsFrame = $0 }
-                .onDisappear { model.scene.dropControlsFrame = nil }
                 .padding(.bottom, isCompact ? 20 : 40)
+                .padding(.leading, dropOnLeft ? 20 : 0)
             }
+            .frame(maxWidth: .infinity, alignment: dropOnLeft ? .leading : .center)
             .transition(.opacity)
         }
     }
